@@ -37,7 +37,7 @@ async function main() {
     context = null;
     // Same unpacked path, same Chromium profile; no deletion of extension storage.
     fs.rmSync(unpacked, { recursive: true, force: true });
-    for (const target of [...new Set(['2.2.0', '2.3.0', version])]) {
+    for (const target of [...new Set(['2.2.0', '2.3.0', '2.4.0', version])]) {
       install(target === version ? newZip : path.resolve(project, '../KinoRoom-' + target + '.zip'));
       worker = await launch();
       const updated = await worker.evaluate(async () => ({
@@ -61,7 +61,7 @@ async function main() {
     assert.match(await page.locator('.entry').innerText(), /01:27/);
     await page.locator('[data-view="saved"]').click();
     assert.match(await page.locator('.entry').innerText(), /Философский камень/);
-    console.log('PASS: installed ZIP 2.1.0 -> 2.2.0 -> 2.3.0 -> ' + version + ', same extension ID and profile, history/position/saved/settings preserved, popup reads old data');
+    console.log('PASS: installed ZIP 2.1.0 -> 2.2.0 -> 2.3.0 -> 2.4.0 -> ' + version + ', same extension ID and profile, history/position/saved/settings preserved, popup reads old data');
   } finally {
     if (context) await context.close();
     fs.rmSync(tmp, { recursive: true, force: true });

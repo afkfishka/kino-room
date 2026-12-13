@@ -23,8 +23,16 @@ const pageHtml = (movieId, title) => '<!doctype html><html lang="ru"><head><meta
   'setTimeout(()=>{document.querySelector("iframe").src=index?"https://another-provider.invalid/":"https://theatre.stravers.live/test"},150);' +
   '})</script></body></html>';
 
-const iframeHtml = '<!doctype html><html lang="ru"><head><meta charset="UTF-8"></head><body>' +
-  '<video id="test-video" style="position:fixed;inset:0;width:100%;height:100%;background:#000" preload="auto" src="/fixture.mp4" controls></video></body></html>';
+const iframeHtml = '<!doctype html><html lang="ru"><head><meta charset="UTF-8"><style>' +
+  'html,body{margin:0;width:100%;height:100%;overflow:hidden}#allplay{position:relative;width:100%;height:100%;background:#000}' +
+  '.allplay__video{position:absolute;inset:0;width:100%;height:100%;background:#000}' +
+  '.allplay__control--overlaid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;' +
+  'align-items:center;justify-content:flex-start;padding:0 0 0 12px}' +
+  '.allplay__control--overlaid svg{display:block;width:24px;height:24px;margin-left:8px}' +
+  '</style></head><body><div id="allplay">' +
+  '<video id="test-video" class="allplay__video" preload="auto" src="/fixture.mp4" controls></video>' +
+  '<button type="button" class="allplay__control allplay__control--overlaid" aria-label="Play">' +
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg></button></div></body></html>';
 
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-room-test-'));
@@ -102,6 +110,45 @@ async function main() {
     await page.frameLocator('#kr-player-slot iframe').locator('#test-video').waitFor({ timeout: 15000 });
     const frame = page.frame({ url: 'https://theatre.stravers.live/test' });
     assert.ok(frame, 'iframe appeared');
+    const overlayPlay = frame.locator('.allplay__control--overlaid');
+    const overlayLayout = await overlayPlay.evaluate(button => {
+      const icon = button.querySelector('svg');
+      const buttonRect = button.getBoundingClientRect();
+      const iconRect = icon.getBoundingClientRect();
+      const style = getComputedStyle(button);
+      return {
+        display: style.display,
+        padding: style.padding,
+        justifyContent: style.justifyContent,
+        alignItems: style.alignItems,
+        iconMargin: getComputedStyle(icon).margin,
+        iconPosition: getComputedStyle(icon).position,
+        iconTransform: getComputedStyle(icon).transform,
+        buttonCenter: buttonRect.left + buttonRect.width / 2,
+        iconCenter: iconRect.left + iconRect.width / 2,
+        buttonCenterY: buttonRect.top + buttonRect.height / 2,
+        iconCenterY: iconRect.top + iconRect.height / 2,
+        iconWidth: iconRect.width,
+        iconHeight: iconRect.height,
+        transform: style.transform
+      };
+    });
+    assert.equal(overlayLayout.display, 'flex', 'overlay play button uses centered layout');
+    assert.equal(overlayLayout.padding, '0px', 'overlay play button has no asymmetric padding');
+    assert.equal(overlayLayout.justifyContent, 'center', 'overlay play button centers its icon horizontally');
+    assert.equal(overlayLayout.alignItems, 'center', 'overlay play button centers its icon vertically');
+    assert.equal(overlayLayout.iconMargin, '0px', 'overlay play icon has no offset margin');
+    assert.equal(overlayLayout.iconWidth, 28, 'overlay play icon has a consistent size');
+    assert.equal(overlayLayout.iconHeight, 28, 'overlay play icon has a consistent size');
+    assert.ok(Math.abs(overlayLayout.buttonCenter - overlayLayout.iconCenter) < 0.5,
+      'overlay play icon is centered in its circular button');
+    assert.ok(Math.abs(overlayLayout.buttonCenterY - overlayLayout.iconCenterY) < 0.5,
+      'overlay play icon is vertically centered in its circular button');
+    await overlayPlay.hover();
+    await page.waitForTimeout(200);
+    assert.equal(await overlayPlay.evaluate(button => getComputedStyle(button).transform), overlayLayout.transform,
+      'hover does not override the provider transform used to center the button');
+    await page.mouse.move(0, 0);
     await page.waitForFunction(() => /Позиция сохраняется|Сохранённая позиция защищена/.test(document.querySelector('#kr-player-status')?.textContent || ''));
     await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('3:00'));
     assert.ok(!(await page.locator('#kr-seek').isVisible()), 'native controls do not duplicate timeline by default');

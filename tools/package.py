@@ -21,7 +21,7 @@ runtime = [
     "popup.css",
     "README.md",
     *manifest["icons"].values(),
-    "docs/validation-2.4.md",
+    "docs/validation-2.4.1.md",
     "docs/screenshots/cover.png",
     "docs/screenshots/player.png",
     "docs/screenshots/library.png",
@@ -41,7 +41,7 @@ with ZipFile(output) as archive:
     required = {
         "manifest.json",
         *manifest["icons"].values(),
-        "docs/validation-2.4.md",
+        "docs/validation-2.4.1.md",
         "docs/screenshots/cover.png",
         "docs/screenshots/player.png",
         "docs/screenshots/library.png",

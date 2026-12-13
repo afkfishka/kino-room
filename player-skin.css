@@ -29,15 +29,27 @@ html body #allplay .allplay__progress__container {
   cursor: pointer !important;
 }
 html body #allplay .allplay__control--overlaid {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   width: 68px !important;
   height: 68px !important;
+  padding: 0 !important;
   border-radius: 50% !important;
   background: rgba(18,20,29,.8) !important;
   backdrop-filter: blur(12px) !important;
   box-shadow: 0 10px 38px rgba(0,0,0,.35) !important;
+  box-sizing: border-box !important;
+  line-height: 0 !important;
+  text-align: center !important;
+}
+html body #allplay .allplay__control--overlaid svg {
+  display: block !important;
+  width: 28px !important;
+  height: 28px !important;
+  margin: 0 !important;
 }
 html body #allplay .allplay__control--overlaid:hover {
-  transform: scale(1.05) !important;
   background: #ff755d !important;
 }
 html body #allplay .selects {

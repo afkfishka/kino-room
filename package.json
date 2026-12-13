@@ -1,6 +1,6 @@
 {
   "name": "kino-room",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "description": "Development and browser regression tests for the Kino Room Chromium extension",
   "scripts": {
