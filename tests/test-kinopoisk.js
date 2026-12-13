@@ -7,6 +7,8 @@ const path = require('node:path');
 const { chromium } = require('./playwright');
 const extensionPath = path.resolve(__dirname, '..');
 const contentPath = path.join(extensionPath, 'content.js');
+const outputPath = process.env.KR_TEST_ARTIFACTS || path.join(__dirname, 'artifacts');
+fs.mkdirSync(outputPath, { recursive: true });
 const HOST = '#kinokino-link-extension';
 const LINK = `${HOST} a#open-kinokino`;
 
@@ -49,6 +51,13 @@ async function main() {
     assert.match(await link.getAttribute('rel'), /noopener/);
     assert.match(await link.getAttribute('rel'), /noreferrer/);
     assert.match(await link.getAttribute('aria-label'), /новая вкладка/);
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await link.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && rect.height >= 44;
+    }), 'Kinopoisk action fits and is touch accessible at 320px');
+    await link.screenshot({ path: path.join(outputPath, 'kinopoisk-button-320.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     const popupPromise = page.waitForEvent('popup');
     await link.press('Enter');
@@ -116,6 +125,7 @@ async function main() {
         });
         await live.locator(LINK).waitFor({ timeout: 10000 });
         assert.equal(await live.locator(LINK).getAttribute('href'), 'https://www.kinokino.win/film/689/');
+        await live.screenshot({ path: path.join(outputPath, 'kinopoisk-live.png'), fullPage: false });
         console.log('LIVE SMOKE: public Kinopoisk film page, HTTP ' + response?.status() + ', button visible; no login or video playback');
       } finally {
         await live.close();

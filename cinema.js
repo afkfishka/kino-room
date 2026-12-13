@@ -8,6 +8,7 @@
   const CHANNEL = 'kino-room-player-v1';
   const STORAGE_HISTORY = 'kr-history-v2';
   const STORAGE_SAVED = 'kr-saved-v2';
+  const STORAGE_SETTINGS = 'kr-view-settings-v1';
   const HISTORY_CLEARED = 'kr-history-cleared-at';
   const id = match[2];
   const kind = match[1];
@@ -219,11 +220,11 @@
     app.innerHTML =
       '<header class="kr-topbar"><div class="kr-topbar-inner">' +
         '<button type="button" class="kr-brand" data-action="home" aria-label="Kino Room — к просмотру">' +
-          '<span class="kr-brand-mark">' + icon('play', 20) + '</span><span class="kr-brand-type"><strong>Kino Room</strong></span>' +
+          '<span class="kr-brand-mark"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="3" y="6" width="26" height="20" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v10l9-5z" fill="currentColor"/><path d="M7 6v20M25 6v20" stroke="currentColor" stroke-width="1.2"/></svg></span><span class="kr-brand-type"><strong>Kino Room</strong></span>' +
         '</button>' +
         '<nav class="kr-nav" aria-label="Разделы">' +
           '<button type="button" class="kr-nav-item kr-nav-current" data-action="watch" aria-label="К просмотру" aria-current="page">' + icon('play') + ' <span class="kr-nav-label">К просмотру</span></button>' +
-          '<button type="button" class="kr-nav-item" data-action="continue" aria-label="Продолжить просмотр">' + icon('play') + ' <span class="kr-nav-label">Продолжить</span> <span id="kr-continue-count" class="kr-nav-count">0</span></button>' +
+          '<button type="button" class="kr-nav-item" data-action="continue" aria-label="Продолжить просмотр">' + icon('clock') + ' <span class="kr-nav-label">Продолжить</span> <span id="kr-continue-count" class="kr-nav-count">0</span></button>' +
           '<button type="button" class="kr-nav-item" data-action="saved" aria-label="Мой список">' + icon('heart') + ' <span class="kr-nav-label">Мой список</span> <span id="kr-saved-count" class="kr-nav-count">0</span></button>' +
         '</nav>' +
       '</div></header>' +
@@ -246,15 +247,15 @@
               '<span id="kr-timing" class="kr-timing">— / —</span>' +
             '</div>' +
             '<div class="kr-control-group kr-control-group-right">' +
+              '<button type="button" class="kr-control kr-source-button" data-action="sources" aria-label="Выбрать источник" aria-controls="kr-source-list" aria-expanded="false">' + icon('settings') + '<span class="kr-source-label">Источник</span></button>' +
+              '<button type="button" class="kr-control kr-advanced-button" data-action="advanced" aria-expanded="false" hidden>Доп. управление</button>' +
               '<button type="button" data-command="mute" class="kr-control kr-icon-control" disabled aria-label="Включить или выключить звук" title="Звук">' + icon('volume') + '</button>' +
               '<label class="kr-speed-label" for="kr-speed">Скорость</label>' +
               '<select id="kr-speed" disabled aria-label="Скорость воспроизведения"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>' +
-              '<button type="button" class="kr-control kr-advanced-button" data-action="advanced" aria-expanded="false" hidden>Доп. управление</button>' +
-              '<button type="button" class="kr-control kr-source-button" data-action="sources" aria-label="Выбрать источник" aria-controls="kr-source-list" aria-expanded="false">' + icon('settings') + ' Источник</button>' +
               '<button type="button" class="kr-control kr-icon-control" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полноэкранный режим (F)">' + icon('fullscreen') + '</button>' +
             '</div>' +
           '</div>' +
-          '<div id="kr-source-list" class="kr-source-list" hidden></div>' +
+          '<div id="kr-source-list" class="kr-source-list" role="group" aria-label="Источники видео" hidden></div>' +
           '<div class="kr-control-hint" id="kr-control-hint" hidden>Этот источник использует отдельный плеер. Управляйте видео внутри него, а здесь можно сменить источник.</div>' +
         '</div>' +
         '<div class="kr-watch-actions"><div class="kr-title-actions"><button type="button" id="kr-save-current" class="kr-action-outline" data-action="save-current">' + icon('heart') + ' Смотреть позже</button>' +
@@ -1007,16 +1008,19 @@
   function renderSources() {
     const sourceList = el('#kr-source-list');
     if (!sourceList) return;
+    const focusedIndex = sourceList.contains(document.activeElement) ? document.activeElement.dataset.sourceIndex : undefined;
     sourceList.replaceChildren();
     const sources = getSourceItems();
     const active = sources.findIndex(item => item.classList.contains('kinobox__menuItem--active'));
     const sourceButton = el('[data-action="sources"]');
     const label = active >= 0 ? sourceLabel(sources[active]) : 'Выбрать источник';
     sourceButton.innerHTML = icon('settings');
-    sourceButton.append(document.createTextNode(' ' + label));
+    sourceButton.append(node('span', 'kr-source-label', label));
+    sourceButton.title = label;
     sourceButton.setAttribute('aria-label', label + '. Выбрать источник');
     if (!sources.length) {
       sourceList.append(node('p', 'kr-empty', 'Другие источники на этой странице не найдены.'));
+      if (focusedIndex !== undefined) sourceButton.focus({ preventScroll: true });
       return;
     }
     sourceList.append(node('strong', 'kr-source-heading', 'Выберите источник видео'));
@@ -1032,10 +1036,27 @@
       if (selected) button.append(node('span', 'kr-source-check', '✓'));
       sourceList.append(button);
     }
+    if (focusedIndex !== undefined && !sourceList.hidden) {
+      ([...sourceList.querySelectorAll('[data-source-index]')].find(button => button.dataset.sourceIndex === focusedIndex) || sourceButton).focus({ preventScroll: true });
+    }
   }
 
   function getSourceItems() {
     return [...(el('#kr-player-slot .kinobox')?.querySelectorAll('.kinobox__menuItem') || [])].slice(0, 20);
+  }
+
+  function setAdvanced(expanded) {
+    el('.kr-player-card').classList.toggle('kr-advanced-controls', expanded);
+    const button = el('[data-action="advanced"]');
+    button.textContent = expanded ? 'Свернуть управление' : 'Доп. управление';
+    button.setAttribute('aria-expanded', String(expanded));
+  }
+
+  function setTheater(enabled) {
+    document.getElementById('kr-shell').classList.toggle('kr-theater', enabled);
+    const button = el('[data-action="theater"]');
+    button.textContent = enabled ? 'Обычный экран' : 'Широкий экран';
+    button.setAttribute('aria-pressed', String(enabled));
   }
 
   function handleClick(event) {
@@ -1104,10 +1125,7 @@
         closeLibrary();
         break;
       case 'advanced': {
-        const expanded = el('.kr-player-card').classList.toggle('kr-advanced-controls');
-        const button = el('[data-action="advanced"]');
-        button.textContent = expanded ? 'Свернуть управление' : 'Доп. управление';
-        button.setAttribute('aria-expanded', String(expanded));
+        setAdvanced(!el('.kr-player-card').classList.contains('kr-advanced-controls'));
         break;
       }
       case 'recommend-more':
@@ -1116,10 +1134,7 @@
         if (!recommendationsExpanded) el('#kr-recommend-section').scrollIntoView({ block: 'start' });
         break;
       case 'theater': {
-        const enabled = document.getElementById('kr-shell').classList.toggle('kr-theater');
-        const button = el('[data-action="theater"]');
-        button.textContent = enabled ? 'Обычный экран' : 'Широкий экран';
-        button.setAttribute('aria-pressed', String(enabled));
+        setTheater(!document.getElementById('kr-shell').classList.contains('kr-theater'));
         returnToWatch();
         break;
       }
@@ -1418,7 +1433,9 @@
 
   async function initializeData() {
     try {
-      const result = await chrome.storage.local.get([STORAGE_HISTORY, STORAGE_SAVED]);
+      const result = await chrome.storage.local.get([STORAGE_HISTORY, STORAGE_SAVED, STORAGE_SETTINGS]);
+      setTheater(result[STORAGE_SETTINGS]?.theater === true);
+      setAdvanced(result[STORAGE_SETTINGS]?.advanced === true);
       history = result[STORAGE_HISTORY] && typeof result[STORAGE_HISTORY] === 'object' ? result[STORAGE_HISTORY] : {};
       saved = result[STORAGE_SAVED] && typeof result[STORAGE_SAVED] === 'object' ? result[STORAGE_SAVED] : {};
       storageAvailable = true;

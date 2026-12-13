@@ -6,8 +6,20 @@ const os = require('node:os');
 const fs = require('node:fs');
 const { chromium } = require('./playwright');
 const extensionPath = process.env.KR_EXTENSION_PATH || path.resolve(__dirname, '..');
-const outputPath = path.join(__dirname, 'artifacts');
+const outputPath = process.env.KR_TEST_ARTIFACTS || path.join(__dirname, 'artifacts');
 fs.mkdirSync(outputPath, { recursive: true });
+
+function contrast(foreground, background) {
+  const luminance = color => {
+    const channels = color.match(/\d+/g).slice(0, 3).map(Number).map(value => {
+      const channel = value / 255;
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  };
+  const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (values[0] + .05) / (values[1] + .05);
+}
 
 const pageHtml = (movieId, title) => '<!doctype html><html lang="ru"><head><meta charset="UTF-8"><title>' +
   title + '</title><style>body{margin:0;overflow:hidden;font-family:Arial}.wrapper{height:565px}.kinobox{height:565px;position:relative}.kinobox__iframe{width:100%;height:100%;border:0}</style></head><body>' +
@@ -29,10 +41,14 @@ const iframeHtml = '<!doctype html><html lang="ru"><head><meta charset="UTF-8"><
   '.allplay__control--overlaid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;' +
   'align-items:center;justify-content:flex-start;padding:0 0 0 12px}' +
   '.allplay__control--overlaid svg{display:block;width:24px;height:24px;margin-left:8px}' +
+  '.allplay__control--overlaid.is-playing{display:none}' +
   '</style></head><body><div id="allplay">' +
   '<video id="test-video" class="allplay__video" preload="auto" src="/fixture.mp4" controls></video>' +
   '<button type="button" class="allplay__control allplay__control--overlaid" aria-label="Play">' +
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg></button></div></body></html>';
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7Z"/></svg></button></div>' +
+  '<script>const video=document.querySelector("video"),button=document.querySelector("button");' +
+  'button.onclick=()=>video.play();video.addEventListener("play",()=>button.classList.add("is-playing"));' +
+  'video.addEventListener("pause",()=>button.classList.remove("is-playing"));</script></body></html>';
 
 async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-room-test-'));
@@ -84,6 +100,14 @@ async function main() {
     await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
     const sameFrame = () => page.evaluate(() => window.fixtureFrame === document.querySelector('#kr-player-slot iframe'));
     assert.match(await page.locator('#kr-current-title').innerText(), /Тайная комната/);
+    const themePairs = await page.evaluate(() => {
+      const shell = getComputedStyle(document.querySelector('#kr-shell'));
+      const button = getComputedStyle(document.querySelector('.kr-action-primary'));
+      const meta = getComputedStyle(document.querySelector('.kr-meta'));
+      return [[shell.color, shell.backgroundColor], [meta.color, shell.backgroundColor],
+        [button.color, button.backgroundColor]];
+    });
+    for (const pair of themePairs) assert.ok(contrast(...pair) >= 4.5, 'readable theme pair ' + pair.join(' / '));
     assert.equal(await page.locator('#kr-film-year').innerText(), '2002');
     assert.equal(await page.locator('#kr-film-tag').innerText(), 'Фэнтези');
     assert.match(await page.locator('#kr-title-poster img').getAttribute('src'), /iphone360_688\.jpg$/);
@@ -144,11 +168,36 @@ async function main() {
       'overlay play icon is centered in its circular button');
     assert.ok(Math.abs(overlayLayout.buttonCenterY - overlayLayout.iconCenterY) < 0.5,
       'overlay play icon is vertically centered in its circular button');
+    assert.equal(await overlayPlay.evaluate(button => getComputedStyle(button).color), 'rgb(255, 255, 255)',
+      'Play icon remains readable on the dark overlay');
     await overlayPlay.hover();
     await page.waitForTimeout(200);
     assert.equal(await overlayPlay.evaluate(button => getComputedStyle(button).transform), overlayLayout.transform,
       'hover does not override the provider transform used to center the button');
     await page.mouse.move(0, 0);
+    await overlayPlay.focus();
+    await frame.locator('body').press('Tab');
+    await overlayPlay.focus();
+    assert.ok(await overlayPlay.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineWidth === '2px'),
+      'keyboard focus is visible on the overlay');
+    assert.ok(await overlayPlay.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const parent = button.closest('#allplay').getBoundingClientRect();
+      return rect.width === rect.height && Math.abs(rect.left + rect.width / 2 - parent.left - parent.width / 2) < 1 &&
+        Math.abs(rect.top + rect.height / 2 - parent.top - parent.height / 2) < 1;
+    }), 'circular overlay is centered in the video');
+    await overlayPlay.evaluate(button => { button.disabled = true; });
+    assert.ok(await overlayPlay.isDisabled());
+    assert.equal(await overlayPlay.evaluate(button => getComputedStyle(button).opacity), '0.5');
+    await overlayPlay.evaluate(button => { button.disabled = false; });
+    await overlayPlay.evaluate(button => button.classList.add('is-playing'));
+    assert.ok(await overlayPlay.isHidden(), 'provider can hide the overlay during playback');
+    await overlayPlay.evaluate(button => { button.classList.remove('is-playing'); button.hidden = true; });
+    assert.ok(await overlayPlay.isHidden(), 'provider can hide the overlay using the hidden attribute');
+    await overlayPlay.evaluate(button => { button.hidden = false; });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await overlayPlay.evaluate(button => getComputedStyle(button).transitionDuration), '0s');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.waitForFunction(() => /Позиция сохраняется|Сохранённая позиция защищена/.test(document.querySelector('#kr-player-status')?.textContent || ''));
     await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('3:00'));
     assert.ok(!(await page.locator('#kr-seek').isVisible()), 'native controls do not duplicate timeline by default');
@@ -234,6 +283,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '1');
     await page.waitForFunction(() => document.querySelector('#kr-resume')?.hidden === false);
     assert.match(await page.locator('#kr-resume-details').innerText(), /1:38/);
+    await page.screenshot({ path: path.join(outputPath, 'resume.png'), fullPage: false });
     const resumedFrame = page.frame({ url: 'https://theatre.stravers.live/test' });
     await resumedFrame.evaluate(() => { document.querySelector('video').currentTime = 6; });
     await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('00:06'));
@@ -282,10 +332,46 @@ async function main() {
         assert.equal(await page.locator('[data-action="watch"]').getAttribute('aria-label'), 'К просмотру');
         assert.equal(await page.locator('[data-action="continue"]').getAttribute('aria-label'), 'Продолжить просмотр');
         assert.equal(await page.locator('[data-action="saved"]').getAttribute('aria-label'), 'Мой список');
+        assert.ok(await page.locator('.kr-source-button svg').evaluate(svg => svg.getBoundingClientRect().width >= 16),
+          'source icon retains its width on a narrow screen');
+        const narrowPlay = page.frameLocator('#kr-player-slot iframe').locator('.allplay__control--overlaid');
+        assert.equal(await narrowPlay.evaluate(button => button.getBoundingClientRect().width), 52,
+          'compact video overlay does not crowd the native controls');
+        const source = page.locator('.kr-source-button');
+        assert.ok(await source.locator('.kr-source-label').evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+        await source.click();
+        await page.locator('.kr-source-choice').first().focus();
+        await page.evaluate(() => {
+          const item = document.querySelector('.kinobox__menuItem--active');
+          item.title = '1 :: ' + 'Длинное название источника '.repeat(3);
+        });
+        await page.keyboard.press('Escape');
+        await source.click();
+        assert.ok(await source.locator('.kr-source-label').evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1));
+        assert.ok(await page.locator('.kr-source-choice small').first().evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+        await page.evaluate(() => { document.querySelector('.kinobox__menuItem--active').title = '1 :: Основной (FHD)'; });
+        await page.keyboard.press('Escape');
+        await source.click();
+        await page.screenshot({ path: path.join(outputPath, 'sources-320.png'), fullPage: false });
+        assert.ok(await page.locator('#kr-source-list').evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+        await page.keyboard.press('Escape');
+        await page.locator('[data-action="advanced"]').click();
+        const controlLayout = await page.locator('.kr-controls').evaluate(root => {
+          const box = root.getBoundingClientRect();
+          return [...root.querySelectorAll('button,select')].filter(e => e.getClientRects().length).every(e => {
+            const r = e.getBoundingClientRect();
+            return r.width >= 44 && r.height >= 44 && r.left >= box.left - 1 && r.right <= box.right + 1;
+          }) && root.scrollWidth <= root.clientWidth + 1;
+        });
+        assert.ok(controlLayout, 'expanded controls fit and keep 44px targets at 320px');
+        await page.screenshot({ path: path.join(outputPath, 'advanced-320.png'), fullPage: false });
+        await page.locator('[data-action="advanced"]').click();
+      }
+      if (width <= 390) {
+        assert.equal(await page.locator('.kr-nav-label:visible').count(), 3, 'all navigation labels remain visible at ' + width);
+        assert.ok(await page.locator('.kr-nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth + 1));
       }
       if (width === 390) {
-        assert.equal(await page.locator('.kr-nav-label').first().evaluate(element => getComputedStyle(element).display), 'none',
-          '390 px uses compact navigation to account for platform font metrics');
         await page.locator('#kr-toast').evaluate(element => {
           element.textContent = 'Проверка уведомления';
           element.hidden = false;
@@ -311,6 +397,12 @@ async function main() {
       await page.screenshot({ path: path.join(outputPath, 'watch-' + width + '.png'), fullPage: false });
       await page.locator('[data-action="saved"]').click();
       assert.ok(await library.evaluate(d => d.open && d.getBoundingClientRect().right <= innerWidth));
+      assert.ok(await page.locator('.kr-library-tabs').evaluate(tabs => tabs.scrollWidth <= tabs.clientWidth + 1),
+        'all library tabs fit without horizontal scrolling at ' + width);
+      assert.ok(await page.locator('.kr-saved-item > button').evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44;
+      }), 'remove saved action has a 44px target');
       await page.screenshot({ path: path.join(outputPath, 'library-' + width + '.png'), fullPage: false });
       await closeLibrary();
     }
@@ -366,6 +458,12 @@ async function main() {
     popup.on('pageerror', error => failures.push(error.message));
     await popup.goto(new URL('/popup.html', worker.url()).href);
     await popup.waitForFunction(() => document.querySelector('#history-count')?.textContent === '2');
+    const popupPairs = await popup.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      return [root.color, getComputedStyle(document.querySelector('nav button:not([aria-selected="true"])')).color,
+        getComputedStyle(document.querySelector('.resume')).color].map(color => [color, root.backgroundColor]);
+    });
+    for (const pair of popupPairs) assert.ok(contrast(...pair) >= 4.5, 'readable popup theme pair ' + pair.join(' / '));
     assert.equal(await popup.locator('[data-view]').count(), 3, 'popup exposes Continue, History and Watch Later');
     assert.equal(await popup.locator('#continue-count').innerText(), '1');
     assert.equal(await popup.locator('#history-count').innerText(), '2');
@@ -373,11 +471,31 @@ async function main() {
     assert.equal(await popup.locator('.entry').count(), 1, 'popup opens on unfinished titles');
     assert.match(await popup.locator('.entry').innerText(), /Продолжить с 01:38/);
     assert.equal(await popup.locator('#tab-continue').getAttribute('aria-selected'), 'true');
+    assert.equal(await popup.locator('#tab-continue').getAttribute('tabindex'), '0');
+    assert.equal(await popup.locator('#tab-history').getAttribute('tabindex'), '-1');
+    assert.ok(await popup.locator('nav').evaluate(nav => nav.scrollWidth <= nav.clientWidth),
+      'popup tabs fit their container');
+    await popup.locator('.entry').focus();
+    const focusedEntry = await popup.locator('.entry').elementHandle();
+    await worker.evaluate(async () => {
+      const data = await chrome.storage.local.get('kr-saved-v2');
+      data['kr-saved-v2']['688'].addedAt += 1;
+      await chrome.storage.local.set(data);
+    });
+    await popup.waitForFunction(entry => !entry.isConnected, focusedEntry);
+    assert.equal(await popup.evaluate(() => document.activeElement.dataset.filmId), '688',
+      'storage updates preserve focus on the same film');
     await popup.screenshot({ path: path.join(outputPath, 'popup-continue.png'), fullPage: true });
     await popup.locator('#tab-continue').focus();
     await popup.keyboard.press('ArrowRight');
     assert.equal(await popup.locator('#tab-history').getAttribute('aria-selected'), 'true', 'arrow keys change popup tab');
     assert.equal(await popup.evaluate(() => document.activeElement.id), 'tab-history');
+    await popup.keyboard.press('End');
+    assert.equal(await popup.evaluate(() => document.activeElement.id), 'tab-saved');
+    assert.equal(await popup.locator('#tab-saved').getAttribute('aria-selected'), 'true');
+    await popup.keyboard.press('Home');
+    assert.equal(await popup.evaluate(() => document.activeElement.id), 'tab-continue');
+    await popup.keyboard.press('ArrowRight');
     assert.equal(await popup.locator('.entry').count(), 2, 'History includes completed and unfinished titles');
     await popup.screenshot({ path: path.join(outputPath, 'popup-history.png'), fullPage: true });
     await popup.locator('[data-view="saved"]').click();
@@ -390,6 +508,32 @@ async function main() {
     await popup.screenshot({ path: path.join(outputPath, 'popup-saved.png'), fullPage: true });
     await popup.locator('[data-view="continue"]').click();
     await popup.screenshot({ path: path.join(outputPath, 'popup.png'), fullPage: true });
+    await popup.setViewportSize({ width: 320, height: 640 });
+    assert.ok(await popup.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const [options] = await Promise.all([context.waitForEvent('page'), popup.getByRole('link', { name: 'Настройки' }).click()]);
+    await options.waitForLoadState('domcontentloaded');
+    await options.locator('#theater').check();
+    await options.locator('#advanced').check();
+    await options.locator('button[type="submit"]').click();
+    await options.waitForFunction(() => document.getElementById('status').textContent === 'Настройки сохранены');
+    await options.reload();
+    await options.waitForFunction(() => !document.getElementById('theater').disabled);
+    assert.ok(await options.locator('#theater').isChecked());
+    assert.ok(await options.locator('#advanced').isChecked());
+    await options.screenshot({ path: path.join(outputPath, 'settings.png') });
+    await options.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await options.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await options.screenshot({ path: path.join(outputPath, 'settings-320.png') });
+    const configured = await context.newPage();
+    await configured.goto('https://fixtyflux.cfd/film/688/');
+    await configured.waitForFunction(() => document.getElementById('kr-shell')?.classList.contains('kr-theater') &&
+      document.querySelector('.kr-player-card')?.classList.contains('kr-advanced-controls'));
+    await configured.close();
+    await options.locator('#theater').uncheck();
+    await options.locator('#advanced').uncheck();
+    await options.locator('button[type="submit"]').click();
+    await options.waitForFunction(() => document.getElementById('status').textContent === 'Настройки сохранены');
+    await options.close();
     await popup.close();
 
     // A movie opened from the library goes back to the prior watch screen, not its modal.
@@ -415,13 +559,15 @@ async function main() {
       await page.locator('[data-action="start-over"]').click();
       await page.waitForFunction(() => document.querySelector('#kr-resume').hidden);
     }
-    await activeFrame.evaluate(async () => {
+    await activeFrame.evaluate(() => {
       const video = document.querySelector('video');
       video.muted = true;
       video.currentTime = 20;
-      await video.play();
     });
+    const activeOverlay = activeFrame.locator('.allplay__control--overlaid');
+    await activeOverlay.click();
     await activeFrame.waitForFunction(() => document.querySelector('video').currentTime > 20.25);
+    await activeOverlay.waitFor({ state: 'hidden' });
     const playingAt = await activeFrame.evaluate(() => document.querySelector('video').currentTime);
     await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
     await page.locator('[data-action="continue"]').click();
@@ -443,6 +589,7 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.evaluate(() => document.getElementById('duplicate-test-player').remove());
     await activeFrame.evaluate(() => document.querySelector('video').pause());
+    await activeOverlay.waitFor({ state: 'visible' });
 
     await page.locator('[data-action="sources"]').click();
     await page.keyboard.press('Escape');

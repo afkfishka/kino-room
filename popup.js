@@ -26,6 +26,7 @@ function valid(records) {
 }
 
 function render() {
+  const focusedId = document.activeElement?.closest('.entry')?.dataset.filmId;
   const watched = valid(history).sort((a, b) => b.seenAt - a.seenAt);
   const unfinished = watched.filter(film => !film.completed && Number(film.position) > 0);
   const queued = valid(saved).sort((a, b) => b.addedAt - a.addedAt);
@@ -37,7 +38,6 @@ function render() {
     .filter(f => !query || f.title.toLocaleLowerCase('ru').includes(query));
   const tab = document.querySelector('[data-view="' + view + '"]');
   collection.setAttribute('aria-labelledby', tab?.id || '');
-  collection.setAttribute('aria-label', view === 'continue' ? 'Продолжить просмотр' : view === 'history' ? 'История просмотров' : 'Смотреть позже');
   collection.replaceChildren();
   if (!items.length) {
     const empty = query ? 'Ничего не найдено.' : view === 'continue'
@@ -45,6 +45,7 @@ function render() {
       : view === 'history' ? 'После начала просмотра здесь появится история.'
         : 'Сохраняйте фильмы, чтобы вернуться к ним позже.';
     collection.append(node('p', 'empty', empty));
+    if (focusedId) collection.focus({ preventScroll: true });
     return;
   }
   for (const film of items) {
@@ -79,23 +80,31 @@ function render() {
     anchor.append(poster, copy);
     collection.append(anchor);
   }
+  if (focusedId) {
+    const next = [...collection.querySelectorAll('.entry')].find(entry => entry.dataset.filmId === focusedId);
+    (next || collection).focus({ preventScroll: true });
+  }
 }
 
 document.querySelector('nav').addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (!button) return;
   view = button.dataset.view;
-  for (const item of document.querySelectorAll('[data-view]')) item.setAttribute('aria-selected', String(item === button));
+  for (const item of document.querySelectorAll('[data-view]')) {
+    item.setAttribute('aria-selected', String(item === button));
+    item.tabIndex = item === button ? 0 : -1;
+  }
   render();
 });
 document.querySelector('nav').addEventListener('keydown', event => {
-  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   const tabs = [...document.querySelectorAll('[data-view]')];
   const current = tabs.indexOf(document.activeElement);
   if (current < 0) return;
   event.preventDefault();
-  const direction = event.key === 'ArrowRight' ? 1 : -1;
-  const next = tabs[(current + direction + tabs.length) % tabs.length];
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+    (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  const next = tabs[index];
   next.focus();
   next.click();
 });

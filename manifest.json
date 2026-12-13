@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kino Room — кинотеатр и коллекция",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "Удобный кинотеатр для KinoKino: продолжение просмотра, библиотека, история, рекомендации и выбор источника. Сохраняет кнопку перехода с Кинопоиска.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -13,6 +13,7 @@
     "default_title": "Kino Room — моя библиотека",
     "default_popup": "popup.html"
   },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
   "host_permissions": ["https://query.wikidata.org/*"],
   "background": {
     "service_worker": "background.js"

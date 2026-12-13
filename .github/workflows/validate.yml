@@ -36,12 +36,12 @@ jobs:
 
       - name: Check JavaScript syntax
         run: |
-          for file in background.js catalog.js cinema.js content.js player-bridge.js popup.js tests/*.js; do
+          for file in background.js catalog.js cinema.js content.js player-bridge.js popup.js options.js tests/*.js; do
             node --check "$file"
           done
 
       - name: Check Python scripts
-        run: python -m py_compile tools/package.py tools/create-showcase.py
+        run: python -m py_compile tools/package.py tools/create-showcase.py tools/generate-icons.py
 
       - name: Run background regression tests
         run: npm run test:background

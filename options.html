@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Настройки · Kino Room</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body class="options">
+  <header><img src="icons/icon-48.png" width="32" height="32" alt=""><h1>Kino Room</h1></header>
+  <main>
+    <h2>Настройки просмотра</h2>
+    <p>Выберите, как будет открываться следующий фильм. Уже открытые вкладки не изменятся.</p>
+    <form>
+      <label><input type="checkbox" id="theater" disabled><span><strong>Широкий экран</strong><small>Плеер занимает всю ширину, рекомендации скрыты.</small></span></label>
+      <label><input type="checkbox" id="advanced" disabled><span><strong>Дополнительное управление</strong><small>Показывать перемотку, скорость и звук для совместимых источников.</small></span></label>
+      <button type="submit" disabled>Сохранить</button>
+      <p role="status" id="status">Загрузка настроек…</p>
+    </form>
+    <a href="popup.html">Открыть библиотеку</a>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,21 +1,25 @@
 """Create polished README showcase cards from verified UI screenshots."""
 from pathlib import Path
+import json
+import os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests" / "artifacts"
+SOURCE = Path(os.environ.get("KR_TEST_ARTIFACTS", ROOT / "tests" / "artifacts"))
 OUT = ROOT / "docs" / "screenshots"
 OUT.mkdir(parents=True, exist_ok=True)
+VERSION = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["version"]
 
 W, H = 1600, 900
 CARD_H = 1100
-BG = (14, 15, 18)
-PANEL = (25, 27, 31)
-TEXT = (245, 242, 238)
-MUTED = (171, 174, 181)
-ACCENT = (255, 128, 109)
+BG = (21, 20, 17)
+PANEL = (32, 30, 25)
+TEXT = (242, 237, 227)
+MUTED = (179, 173, 160)
+ACCENT = (216, 183, 124)
 FONT = Path("C:/Windows/Fonts/seguisb.ttf")
 FONT_REG = Path("C:/Windows/Fonts/segoeui.ttf")
+DISPLAY_FONT = Path("C:/Windows/Fonts/georgia.ttf")
 
 def font(size, bold=False):
     path = FONT if bold else FONT_REG
@@ -55,12 +59,11 @@ def add_screenshot(canvas, screenshot, box, radius=22, anchor=(0.5, 0.5)):
 def base(title, subtitle, eyebrow):
     im = Image.new("RGBA", (W, CARD_H), BG + (255,))
     draw = ImageDraw.Draw(im)
-    draw.rounded_rectangle((72, 64, 82, 110), 5, fill=ACCENT)
-    draw.text((104, 67), eyebrow.upper(), font=font(19, True), fill=ACCENT)
-    draw.text((72, 132), title, font=font(54, True), fill=TEXT, stroke_width=0)
+    draw.text((72, 67), eyebrow, font=font(19), fill=ACCENT)
+    draw.text((72, 132), title, font=ImageFont.truetype(str(DISPLAY_FONT), 54), fill=TEXT)
     draw.text((75, 205), subtitle, font=font(25), fill=MUTED)
     draw.text((72, 1070), "KINO ROOM", font=font(18, True), fill=TEXT)
-    draw.text((W - 225, 1070), "VERSION 2.4.0", font=font(17, True), fill=MUTED)
+    draw.text((W - 225, 1070), f"VERSION {VERSION}", font=font(17, True), fill=MUTED)
     return im
 
 def load(name):
@@ -69,28 +72,27 @@ def load(name):
 # Main repository cover: product identity and a real view of the interface.
 cover = Image.new("RGBA", (W, H), BG + (255,))
 d = ImageDraw.Draw(cover)
-d.rounded_rectangle((72, 86, 84, 150), 6, fill=ACCENT)
-d.text((112, 91), "KINO ROOM  /  2.4.0", font=font(22, True), fill=ACCENT)
-d.text((72, 228), "Твой кинотеатр", font=font(64, True), fill=TEXT)
-d.text((72, 306), "для KinoKino", font=font(64, True), fill=TEXT)
-d.text((76, 424), "Смотри. Сохраняй. Возвращайся", font=font(27), fill=MUTED)
-d.text((76, 472), "к фильму с того же места.", font=font(27), fill=MUTED)
-d.rounded_rectangle((76, 570, 465, 632), 18, fill=ACCENT)
-d.text((105, 585), "CHROMIUM  ·  BRAVE", font=font(21, True), fill=(24, 22, 23))
-d.text((76, 842), "ОТКРЫТЫЙ ПРОЕКТ · ЛОКАЛЬНАЯ БИБЛИОТЕКА", font=font(17, True), fill=MUTED)
+d.text((76, 91), f"Kino Room  /  {VERSION}", font=font(22), fill=ACCENT)
+d.text((72, 228), "Личный", font=ImageFont.truetype(str(DISPLAY_FONT), 76), fill=TEXT)
+d.text((72, 315), "кинозал", font=ImageFont.truetype(str(DISPLAY_FONT), 76), fill=TEXT)
+d.text((76, 444), "Просмотр и коллекция", font=font(27), fill=MUTED)
+d.text((76, 486), "в одном расширении.", font=font(27), fill=MUTED)
+d.line((76, 580, 465, 580), fill=ACCENT, width=1)
+d.text((76, 606), "Chromium  ·  Brave", font=font(21), fill=TEXT)
+d.text((76, 842), "Локальные данные · открытый проект", font=font(17), fill=MUTED)
 add_screenshot(cover, load("desktop.png"), (620, 165, 900, 600), 24, (0.5, 0.0))
 cover.save(OUT / "cover.png", optimize=True)
 
 cards = [
     ("player.png", "watch-1920.png", "Плеер и рекомендации",
      "Фокус на видео, быстрый возврат к просмотру и следующая часть франшизы.",
-     "01  /  WATCH"),
-    ("library.png", "live-library.png", "Твоя библиотека",
+     "01  /  Просмотр"),
+    ("library.png", "library-desktop.png", "Личная библиотека",
      "Продолжение, полная история и «Смотреть позже» — в одном месте.",
-     "02  /  COLLECTION"),
-    ("resume.png", "desktop.png", "Продолжай с того же места",
+     "02  /  Коллекция"),
+    ("resume.png", "resume.png", "Продолжай с того же места",
      "Позиция сохраняется локально, когда выбранный источник поддерживает HTML5.",
-     "03  /  CONTINUE"),
+     "03  /  Продолжение"),
 ]
 for filename, source, title, subtitle, eyebrow in cards:
     im = base(title, subtitle, eyebrow)
@@ -98,7 +100,7 @@ for filename, source, title, subtitle, eyebrow in cards:
     im.convert("RGB").save(OUT / filename, optimize=True)
 
 # Mobile card: keep the complete portrait capture visible inside a device frame.
-mobile = base("Кинотеатр в кармане", "Адаптивная компоновка без горизонтальной прокрутки.", "04  /  MOBILE")
+mobile = base("Узкое окно", "Адаптивная компоновка без горизонтальной прокрутки.", "04  /  Адаптивность")
 shot = contain(load("watch-390.png"), (430, 700))
 device = Image.new("RGBA", (470, 740), (0, 0, 0, 0))
 device_draw = ImageDraw.Draw(device)

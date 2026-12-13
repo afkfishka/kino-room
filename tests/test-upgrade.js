@@ -37,7 +37,7 @@ async function main() {
     context = null;
     // Same unpacked path, same Chromium profile; no deletion of extension storage.
     fs.rmSync(unpacked, { recursive: true, force: true });
-    for (const target of [...new Set(['2.2.0', '2.3.0', '2.4.0', version])]) {
+    for (const target of [...new Set(['2.2.0', '2.3.0', '2.4.0', '2.4.1', version])]) {
       install(target === version ? newZip : path.resolve(project, '../KinoRoom-' + target + '.zip'));
       worker = await launch();
       const updated = await worker.evaluate(async () => ({
@@ -49,6 +49,9 @@ async function main() {
       assert.deepEqual(updated.data['kr-history-v2'], old.history);
       assert.deepEqual(updated.data['kr-saved-v2'], old.saved);
       assert.equal(updated.data['kr-test-setting'], 'preserve');
+      if (target === '2.4.1' && target !== version) {
+        await worker.evaluate(() => chrome.storage.local.set({ 'kr-view-settings-v1': { theater: true, advanced: false } }));
+      }
       if (target !== version) {
         await context.close();
         context = null;
@@ -61,7 +64,13 @@ async function main() {
     assert.match(await page.locator('.entry').innerText(), /01:27/);
     await page.locator('[data-view="saved"]').click();
     assert.match(await page.locator('.entry').innerText(), /Философский камень/);
-    console.log('PASS: installed ZIP 2.1.0 -> 2.2.0 -> 2.3.0 -> 2.4.0 -> ' + version + ', same extension ID and profile, history/position/saved/settings preserved, popup reads old data');
+    if (version === '2.4.2') {
+      await page.goto(new URL('/options.html', worker.url()).href);
+      await page.waitForFunction(() => !document.getElementById('theater').disabled);
+      assert.ok(await page.locator('#theater').isChecked(), 'pre-existing view preference survives upgrade');
+      assert.ok(!(await page.locator('#advanced').isChecked()));
+    }
+    console.log('PASS: installed ZIP 2.1.0 -> 2.2.0 -> 2.3.0 -> 2.4.0 -> 2.4.1 -> ' + version + ', same extension ID and profile, history/position/saved/settings preserved, popup reads old data');
   } finally {
     if (context) await context.close();
     fs.rmSync(tmp, { recursive: true, force: true });
