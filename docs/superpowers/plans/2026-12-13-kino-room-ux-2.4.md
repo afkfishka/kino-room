@@ -113,7 +113,7 @@
 - [x] **Step 1: Update version metadata to 2.4.0 and README feature descriptions/installation notes.**
 - [x] **Step 2: Run node tests/test-background.js, node tests/test-kinopoisk.js, node tests/test-extension.js, node tests/test-upgrade.js, node tests/live-smoke.js, syntax checks and python tools/package.py.**
 - [x] **Step 3: Verify ZIP contents, manifest version, screenshot paths, whitespace checks and local CI-equivalent steps.**
-- [ ] **Step 4: Commit and push main, create GitHub Release v2.4.0, upload KinoRoom-2.4.0.zip and verify anonymous download/hash.**
+- [x] **Step 4: Commit and push main, create GitHub Release v2.4.0, upload KinoRoom-2.4.0.zip and verify anonymous download/hash.**
 
 ## Execution order
 
