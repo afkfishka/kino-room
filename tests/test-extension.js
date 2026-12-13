@@ -41,7 +41,7 @@ async function main() {
     await context.route('https://fixtyflux.cfd/**', route => {
       const id = new URL(route.request().url()).pathname.split('/')[2] || '689';
       if (id === '999999') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Источник недоступен</title><body>Исходная страница без плеера</body>' });
-      const titles = { '688': 'Гарри Поттер и Тайная комната (2002)', '689': 'Гарри Поттер и философский камень (2001)', '322': 'Гарри Поттер и узник Азкабана (2004)' };
+  const titles = { '688': 'Гарри Поттер и Тайная комната (2002)', '689': 'Гарри Поттер и философский камень (2001)', '322': 'Гарри Поттер и узник Азкабана (2004)', '777': 'Без названия' };
       const html = pageHtml(id, titles[id] || 'Фильм (2000)');
       route.fulfill({ contentType: 'text/html; charset=utf-8', body: id === '999998' ? html.replace('/test"></iframe>', '/waiting"></iframe>') : html });
     });
@@ -73,16 +73,36 @@ async function main() {
     page.on('pageerror', error => failures.push(error.message));
     await page.goto('https://fixtyflux.cfd/film/688/', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#kr-shell .kinobox__iframe', { timeout: 15000 });
+    await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
+    const sameFrame = () => page.evaluate(() => window.fixtureFrame === document.querySelector('#kr-player-slot iframe'));
     assert.match(await page.locator('#kr-current-title').innerText(), /Тайная комната/);
+    assert.equal(await page.locator('#kr-film-year').innerText(), '2002');
+    assert.equal(await page.locator('#kr-film-tag').innerText(), 'Фэнтези');
+    assert.match(await page.locator('#kr-title-poster img').getAttribute('src'), /iphone360_688\.jpg$/);
+    assert.match(await page.locator('[data-action="sources"]').innerText(), /Основной \(FHD\)/);
     assert.match(await page.locator('#kr-next-card').innerText(), /узник Азкабана/);
+    assert.equal(await page.locator('#kr-next-card a').getAttribute('target'), '_blank', 'next film opens separately so current playback remains available');
+    assert.match(await page.locator('#kr-next-card a').getAttribute('rel'), /noopener noreferrer/);
     await page.locator('[data-action="recommend-more"]').click();
     assert.ok(await page.locator('#kr-recommend-cards .kr-film-card').count() > 6);
+    const recommendedLink = page.locator('#kr-recommend-cards .kr-film-card').first();
+    assert.equal(await recommendedLink.getAttribute('target'), '_blank', 'recommendations open in a new tab');
+    assert.match(await recommendedLink.getAttribute('rel'), /noopener noreferrer/);
+    const recommendedId = await recommendedLink.getAttribute('data-film-id');
+    const recommendationOpened = context.waitForEvent('page');
+    await recommendedLink.click();
+    const recommendationPage = await recommendationOpened;
+    recommendationPage.on('pageerror', error => failures.push(error.message));
+    await recommendationPage.waitForURL(new RegExp('/film/' + recommendedId + '/?$'));
+    await recommendationPage.waitForSelector('#kr-current-title');
+    assert.ok(await sameFrame(), 'opening a recommendation leaves the current player iframe untouched');
+    await recommendationPage.close();
     await page.locator('[data-action="recommend-more"]').click();
     assert.equal(await page.locator('#kr-recommend-cards .kr-film-card').count(), 6);
     await page.frameLocator('#kr-player-slot iframe').locator('#test-video').waitFor({ timeout: 15000 });
     const frame = page.frame({ url: 'https://theatre.stravers.live/test' });
     assert.ok(frame, 'iframe appeared');
-    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('HTML5'));
+    await page.waitForFunction(() => /Позиция сохраняется|Сохранённая позиция защищена/.test(document.querySelector('#kr-player-status')?.textContent || ''));
     await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('3:00'));
     assert.ok(!(await page.locator('#kr-seek').isVisible()), 'native controls do not duplicate timeline by default');
     await page.locator('[data-action="advanced"]').click();
@@ -97,15 +117,42 @@ async function main() {
     await page.locator('#kr-speed').selectOption('1.5');
     await frame.waitForFunction(() => document.querySelector('video').playbackRate === 1.5);
     await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '1');
-    await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
-    const sameFrame = () => page.evaluate(() => window.fixtureFrame === document.querySelector('#kr-player-slot iframe'));
     const library = page.locator('#kr-library');
     const closeLibrary = async () => {
       await page.locator('[data-action="close-library"]').click();
       await page.waitForFunction(() => !document.querySelector('#kr-library').open);
     };
-    await page.locator('[data-action="history"]').click();
-    assert.ok(await library.evaluate(d => d.open), 'history opens');
+    assert.ok(await page.locator('[data-action="continue"]').isVisible(), 'top navigation exposes Continue');
+    await page.locator('[data-action="continue"]').click();
+    assert.ok(await library.evaluate(d => d.open), 'Continue opens');
+    assert.equal(new URL(page.url()).hash, '#kr-continue');
+    assert.equal(await page.locator('#kr-continue-count').innerText(), '1');
+    assert.equal(await page.locator('#kr-continue-cards .kr-film-card').count(), 1, 'Continue excludes completed records');
+    assert.match(await page.locator('#kr-continue-cards').innerText(), /Продолжить с 01:38/);
+    assert.equal(await page.locator('#kr-tab-continue').getAttribute('tabindex'), '0');
+    assert.equal(await page.locator('#kr-tab-history').getAttribute('tabindex'), '-1');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'kr-tab-continue', 'Tab reaches the selected library tab');
+    const focusStyle = await page.locator('#kr-tab-continue').evaluate(element => ({
+      visible: element.matches(':focus-visible'), outline: getComputedStyle(element).outlineWidth
+    }));
+    assert.deepEqual(focusStyle, { visible: true, outline: '2px' }, 'keyboard focus is visibly outlined');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'kr-tab-history');
+    assert.equal(await page.locator('#kr-tab-history').getAttribute('aria-selected'), 'true');
+    assert.equal(new URL(page.url()).hash, '#kr-history');
+    await page.keyboard.press('End');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'kr-tab-saved');
+    assert.equal(await page.locator('#kr-tab-saved').getAttribute('aria-selected'), 'true');
+    await page.keyboard.press('Home');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'kr-tab-continue');
+    assert.equal(await page.locator('#kr-tab-continue').getAttribute('aria-selected'), 'true');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'kr-tab-saved', 'left arrow wraps to the last tab');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'kr-tab-continue', 'right arrow wraps to the first tab');
+    await page.locator('[data-library-view="history"]').click();
+    assert.ok(await library.evaluate(d => d.open), 'full history remains available');
     await page.locator('#kr-library-search').fill('нет такого фильма');
     assert.equal(await page.locator('#kr-history-cards .kr-empty').count(), 1);
     await page.locator('#kr-library-search').fill('');
@@ -127,11 +174,12 @@ async function main() {
     assert.ok(await page.locator('#kr-shell').evaluate(e => e.classList.contains('kr-theater')));
     await page.locator('[data-action="theater"]').click();
     assert.ok(await sameFrame());
-    await page.locator('[data-action="history"]').click();
+    await page.locator('[data-action="continue"]').click();
     await page.screenshot({ path: path.join(outputPath, 'library-desktop.png'), fullPage: false });
     await closeLibrary();
     await page.locator('[data-action="advanced"]').click();
 
+    await page.waitForFunction(() => document.querySelector('#kr-toast')?.hidden, undefined, { timeout: 5000 });
     await page.screenshot({ path: path.join(outputPath, 'desktop.png'), fullPage: false });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#kr-shell');
@@ -151,14 +199,17 @@ async function main() {
     await page.locator('.kr-source-choice').nth(1).click();
     assert.ok(await page.locator('[data-command="toggle"]').isDisabled(), 'commands disabled during switching');
     await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('Управление внутри плеера'), undefined, { timeout: 8000 });
+    assert.match(await page.locator('[data-action="sources"]').innerText(), /Запасной \(HD\)/);
     await page.locator('[data-action="sources"]').click();
     await page.locator('.kr-source-choice').first().click();
-    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('HTML5'));
+    await page.waitForFunction(() => /Позиция сохраняется|Сохранённая позиция защищена/.test(document.querySelector('#kr-player-status')?.textContent || ''));
+    assert.match(await page.locator('[data-action="sources"]').innerText(), /Основной \(FHD\)/);
     await page.waitForFunction(() => !document.querySelector('#kr-resume').hidden);
     await page.locator('[data-action="resume"]').click();
     await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('1:38'));
 
-    await page.locator('[data-action="history"]').click();
+    await page.locator('[data-action="continue"]').click();
+    await page.locator('[data-library-view="history"]').click();
     const downloadPromise = page.waitForEvent('download');
     await page.locator('[data-action="export"]').click();
     const download = await downloadPromise;
@@ -169,9 +220,45 @@ async function main() {
     assert.ok(exported.history['688'].position >= 98);
     await closeLibrary();
 
-    for (const [width, height] of [[1920,1080],[768,900],[390,844]]) {
+    for (const [width, height] of [[1920,1080],[1280,900],[768,900],[390,844],[360,800],[320,800]]) {
       await page.setViewportSize({ width, height });
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2), 'no horizontal overflow at ' + width);
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        elements: [...document.querySelectorAll('#kr-shell *')].map(element => ({
+          name: element.tagName.toLowerCase() + (element.id ? '#' + element.id : '') + (element.className && typeof element.className === 'string' ? '.' + element.className.trim().replace(/\s+/g, '.') : ''),
+          right: Math.round(element.getBoundingClientRect().right)
+        })).filter(item => item.right > window.innerWidth + 2).slice(0, 8)
+      }));
+      assert.ok(overflow.scrollWidth <= overflow.innerWidth + 2, 'no horizontal overflow at ' + width + ': ' + JSON.stringify(overflow));
+      if (width === 320) {
+        assert.equal(await page.locator('[data-action="watch"]').getAttribute('aria-label'), 'К просмотру');
+        assert.equal(await page.locator('[data-action="continue"]').getAttribute('aria-label'), 'Продолжить просмотр');
+        assert.equal(await page.locator('[data-action="saved"]').getAttribute('aria-label'), 'Мой список');
+      }
+      if (width === 390) {
+        await page.locator('#kr-toast').evaluate(element => {
+          element.textContent = 'Проверка уведомления';
+          element.hidden = false;
+        });
+        const toastLayout = await page.evaluate(() => {
+          const toast = document.querySelector('#kr-toast');
+          const actions = document.querySelector('.kr-watch-actions');
+          const tools = document.querySelector('.kr-watch-tools');
+          return {
+            position: getComputedStyle(toast).position,
+            insideActions: actions.contains(toast),
+            toastBottom: toast.getBoundingClientRect().bottom,
+            actionsBottom: actions.getBoundingClientRect().bottom,
+            toolsTop: tools.getBoundingClientRect().top
+          };
+        });
+        assert.equal(toastLayout.position, 'static', 'watch notification stays in normal document flow');
+        assert.ok(toastLayout.insideActions, 'watch notification is grouped with watch actions');
+        assert.ok(toastLayout.toastBottom <= toastLayout.toolsTop + 1 && toastLayout.actionsBottom <= toastLayout.toolsTop + 1,
+          'watch notification does not overlap the next section at 390 px');
+        await page.locator('#kr-toast').evaluate(element => { element.hidden = true; });
+      }
       await page.screenshot({ path: path.join(outputPath, 'watch-' + width + '.png'), fullPage: false });
       await page.locator('[data-action="saved"]').click();
       assert.ok(await library.evaluate(d => d.open && d.getBoundingClientRect().right <= innerWidth));
@@ -179,7 +266,8 @@ async function main() {
       await closeLibrary();
     }
 
-    await page.locator('[data-action="history"]').click();
+    await page.locator('[data-action="continue"]').click();
+    await page.locator('[data-library-view="history"]').click();
     await page.locator('#kr-history-filter').selectOption('completed');
     assert.equal(await page.locator('#kr-history-cards .kr-empty').count(), 1);
     await page.locator('#kr-history-filter').selectOption('all');
@@ -196,7 +284,9 @@ async function main() {
     assert.equal(await page.locator('#kr-saved-count').innerText(), '1', 'import keeps watch later');
     await closeLibrary();
     await page.locator('[data-action="mark-current"]').click();
-    await page.locator('[data-action="history"]').click();
+    await page.locator('[data-action="continue"]').click();
+    assert.equal(await page.locator('#kr-continue-cards .kr-empty').count(), 1, 'completed title leaves Continue');
+    await page.locator('[data-library-view="history"]').click();
     await page.locator('#kr-history-filter').selectOption('completed');
     assert.equal(await page.locator('#kr-history-cards [data-film-id="688"]').count(), 1);
     await closeLibrary();
@@ -213,13 +303,34 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '2');
     await other.close();
 
+    await page.locator('[data-action="continue"]').click();
+    assert.equal(await page.locator('#kr-continue-count').innerText(), '1', 'completed title is not in Continue');
+    assert.deepEqual(await page.locator('#kr-continue-cards [data-film-id]').evaluateAll(items => items.map(item => item.dataset.filmId)), ['688']);
+    await page.locator('[data-library-view="history"]').click();
+    await page.locator('#kr-history-filter').selectOption('all');
+    assert.equal(await page.locator('#kr-history-cards .kr-film-card').count(), 2, 'History retains completed and unfinished titles');
+    await closeLibrary();
+
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const popup = await context.newPage();
     await popup.setViewportSize({ width: 380, height: 640 });
     popup.on('pageerror', error => failures.push(error.message));
     await popup.goto(new URL('/popup.html', worker.url()).href);
     await popup.waitForFunction(() => document.querySelector('#history-count')?.textContent === '2');
-    assert.equal(await popup.locator('.entry').count(), 2);
+    assert.equal(await popup.locator('[data-view]').count(), 3, 'popup exposes Continue, History and Watch Later');
+    assert.equal(await popup.locator('#continue-count').innerText(), '1');
+    assert.equal(await popup.locator('#history-count').innerText(), '2');
+    assert.equal(await popup.locator('#saved-count').innerText(), '2');
+    assert.equal(await popup.locator('.entry').count(), 1, 'popup opens on unfinished titles');
+    assert.match(await popup.locator('.entry').innerText(), /Продолжить с 01:38/);
+    assert.equal(await popup.locator('#tab-continue').getAttribute('aria-selected'), 'true');
+    await popup.screenshot({ path: path.join(outputPath, 'popup-continue.png'), fullPage: true });
+    await popup.locator('#tab-continue').focus();
+    await popup.keyboard.press('ArrowRight');
+    assert.equal(await popup.locator('#tab-history').getAttribute('aria-selected'), 'true', 'arrow keys change popup tab');
+    assert.equal(await popup.evaluate(() => document.activeElement.id), 'tab-history');
+    assert.equal(await popup.locator('.entry').count(), 2, 'History includes completed and unfinished titles');
+    await popup.screenshot({ path: path.join(outputPath, 'popup-history.png'), fullPage: true });
     await popup.locator('[data-view="saved"]').click();
     assert.equal(await popup.locator('.entry').count(), 2);
     await popup.locator('#search').fill('Тайная комната');
@@ -227,6 +338,8 @@ async function main() {
     assert.equal(await popup.locator('.entry').getAttribute('target'), '_blank');
     assert.match(await popup.locator('.entry').getAttribute('href'), /\/film\/688\/$/);
     await popup.locator('#search').fill('');
+    await popup.screenshot({ path: path.join(outputPath, 'popup-saved.png'), fullPage: true });
+    await popup.locator('[data-view="continue"]').click();
     await popup.screenshot({ path: path.join(outputPath, 'popup.png'), fullPage: true });
     await popup.close();
 
@@ -246,7 +359,7 @@ async function main() {
     await page.waitForSelector('#kr-player-slot iframe');
     assert.ok(await page.locator('#kr-shell').isVisible(), 'return from original site');
 
-    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('HTML5'));
+    await page.waitForFunction(() => /Позиция сохраняется|Сохранённая позиция защищена/.test(document.querySelector('#kr-player-status')?.textContent || ''));
     let activeFrame = page.frame({ url: 'https://theatre.stravers.live/test' });
     await activeFrame.waitForFunction(() => document.querySelector('video')?.seekable.length > 0);
     if (await page.locator('#kr-resume').isVisible()) {
@@ -262,7 +375,7 @@ async function main() {
     await activeFrame.waitForFunction(() => document.querySelector('video').currentTime > 20.25);
     const playingAt = await activeFrame.evaluate(() => document.querySelector('video').currentTime);
     await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
-    await page.locator('[data-action="history"]').click();
+    await page.locator('[data-action="continue"]').click();
     await activeFrame.waitForFunction(time => document.querySelector('video').currentTime > time + .5, playingAt);
     await closeLibrary();
     assert.ok(await sameFrame(), 'real playback survives opening and closing library');
@@ -331,7 +444,7 @@ async function main() {
       await chrome.storage.local.set({ 'kr-history-v2': history });
     });
     await page.goto('https://fixtyflux.cfd/film/999998/');
-    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('ожидаем видео'));
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Ожидаем видео'));
     assert.ok(await page.locator('[data-command="toggle"]').isDisabled());
     assert.ok(!(await page.locator('[data-action="advanced"]').isVisible()));
     await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Видео ещё не загрузилось'), undefined, { timeout: 18000 });
@@ -363,12 +476,57 @@ async function main() {
       document.body.append(extra);
       await extra.play();
     });
-    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Встроенный плеер занят'));
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Плеер занят сторонним содержимым'));
     assert.ok(await page.locator('[data-command="toggle"]').isDisabled(), 'other playing media cannot be controlled as the movie');
     await waitingFrame.evaluate(() => { const extra = document.getElementById('other-video'); extra.pause(); extra.remove(); });
-    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('автосохранение'));
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Позиция сохраняется'));
+
+    await worker.evaluate(async () => {
+      const result = await chrome.storage.local.get(['kr-history-v2', 'kr-saved-v2']);
+      const history = result['kr-history-v2'] || {};
+      const saved = result['kr-saved-v2'] || {};
+      history['777'] = { id: '777', title: 'Без названия', type: 'film', year: null,
+        position: 87, duration: 180, completed: false, manualCompleted: false, seenAt: 123456 };
+      saved['777'] = { id: '777', title: 'Без названия', type: 'film', year: null, addedAt: 654321 };
+      await chrome.storage.local.set({ 'kr-history-v2': history, 'kr-saved-v2': saved });
+    });
+    const metadataPage = await context.newPage();
+    await metadataPage.route('https://st.kp.yandex.net/images/film_iphone/iphone360_777.jpg', route => route.abort());
+    await metadataPage.goto('https://fixtyflux.cfd/film/777/');
+    await metadataPage.waitForSelector('#kr-shell .kinobox__iframe');
+    assert.equal(await metadataPage.locator('#kr-current-title').innerText(), 'Без названия');
+    assert.ok(await metadataPage.locator('#kr-film-year').isHidden(), 'unknown year is hidden rather than shown as a placeholder');
+    assert.ok(await metadataPage.locator('#kr-film-tag').isHidden(), 'unknown genre is omitted');
+    assert.equal(await metadataPage.locator('#kr-film-type').innerText(), 'Фильм');
+    assert.equal(await metadataPage.locator('#kr-title-poster .kr-title-poster-fallback').innerText(), 'БН');
+    await metadataPage.evaluate(() => {
+      const openGraph = document.createElement('meta');
+      openGraph.setAttribute('property', 'og:title');
+      openGraph.content = 'Без названия';
+      document.head.append(openGraph);
+      document.title = 'Менталист (2008)';
+    });
+    await metadataPage.waitForFunction(() => document.querySelector('#kr-current-title')?.textContent === 'Менталист' &&
+      document.querySelector('#kr-film-year')?.textContent === '2008');
+    assert.equal(await metadataPage.locator('#kr-title-poster .kr-title-poster-fallback').innerText(), 'М');
+    let updatedMetadata = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      updatedMetadata = await worker.evaluate(async () => {
+        const result = await chrome.storage.local.get(['kr-history-v2', 'kr-saved-v2']);
+        return { history: result['kr-history-v2']['777'], saved: result['kr-saved-v2']['777'] };
+      });
+      if (updatedMetadata.history.title === 'Менталист' && updatedMetadata.history.year === 2008 &&
+          updatedMetadata.saved.title === 'Менталист' && updatedMetadata.saved.year === 2008) break;
+      if (attempt === 19) assert.equal(updatedMetadata.history.year, 2008, 'late title metadata is persisted');
+      await metadataPage.waitForTimeout(100);
+    }
+    assert.equal(updatedMetadata.history.position, 87, 'metadata update preserves saved playback position');
+    assert.equal(updatedMetadata.history.seenAt, 123456, 'metadata update preserves history timestamp');
+    assert.equal(updatedMetadata.history.completed, false, 'metadata update preserves completion state');
+    assert.equal(updatedMetadata.saved.addedAt, 654321, 'metadata update preserves Watch Later timestamp');
+    await metadataPage.close();
     assert.deepEqual(failures, [], 'no page exceptions');
-    console.log('PASS: actual local playback, navigation, same iframe, current film, Back/Forward/Escape, theater, search/filter, resume race, source recovery, stale messages, media error/replacement, missing player, export/import, multi-tab, original-site recovery, 390/768/1280/1920 layouts');
+    console.log('PASS: actual local playback, navigation, same iframe, current film, Back/Forward/Escape, theater, search/filter, resume race, source recovery, stale messages, media error/replacement, missing player, export/import, multi-tab, original-site recovery, 320/360/390/768/1280/1920 layouts');
     console.log('SCREENSHOTS: ' + path.join(outputPath, 'desktop.png') + ', ' + path.join(outputPath, 'mobile.png'));
   } finally {
     if (context) await context.close();

@@ -8,12 +8,13 @@
 </head>
 <body>
   <header><img src="icons/icon-48.png" width="32" height="32" alt=""><h1>Kino Room</h1></header>
-  <nav aria-label="Библиотека">
-    <button type="button" data-view="history" aria-pressed="true">История <span id="history-count">0</span></button>
-    <button type="button" data-view="saved" aria-pressed="false">Смотреть позже <span id="saved-count">0</span></button>
+  <nav role="tablist" aria-label="Библиотека">
+    <button type="button" id="tab-continue" role="tab" data-view="continue" aria-selected="true" aria-controls="collection">Продолжить <span id="continue-count">0</span></button>
+    <button type="button" id="tab-history" role="tab" data-view="history" aria-selected="false" aria-controls="collection">История <span id="history-count">0</span></button>
+    <button type="button" id="tab-saved" role="tab" data-view="saved" aria-selected="false" aria-controls="collection">Смотреть позже <span id="saved-count">0</span></button>
   </nav>
   <div class="tools"><input type="search" id="search" aria-label="Поиск по библиотеке" placeholder="Поиск по названию"></div>
-  <main id="collection" aria-label="Фильмы"></main>
+  <main id="collection" role="tabpanel" tabindex="0" aria-label="Продолжить просмотр"></main>
   <footer>Фильм откроется в новой вкладке</footer>
   <script src="popup.js"></script>
 </body>

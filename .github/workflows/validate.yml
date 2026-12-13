@@ -21,6 +21,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -35,6 +42,12 @@ jobs:
 
       - name: Check Python scripts
         run: python -m py_compile tools/package.py tools/create-showcase.py
+
+      - name: Run deterministic regression tests
+        run: |
+          npm run test:background
+          npm run test:kinopoisk
+          npm run test:extension
 
       - name: Build release archive
         run: python tools/package.py

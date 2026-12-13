@@ -3,21 +3,21 @@
 body { margin: 0; width: 380px; }
 header { padding: 14px 16px; display: flex; align-items: center; gap: 10px; }
 h1 { margin: 0; font-size: 19px; font-weight: 650; }
-nav { display: flex; padding: 0 16px; gap: 16px; border-bottom: 1px solid #34353a; }
+nav { display: flex; padding: 0 12px; gap: 6px; border-bottom: 1px solid #34353a; }
 button, input { font: inherit; color: inherit; }
-nav button { padding: 10px 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #a6a7af; cursor: pointer; min-height: 44px; }
-nav button[aria-pressed="true"] { border-color: #ff876d; color: #f4f4f5; }
-nav span { font-size: 12px; color: #a6a7af; }
+nav button { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #a6a7af; cursor: pointer; min-height: 44px; font-size: 12px; white-space: nowrap; }
+nav button[aria-selected="true"] { border-color: #ff876d; color: #f4f4f5; }
+nav span { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #2a2b30; font-size: 11px; color: #f4f4f5; font-variant-numeric: tabular-nums; }
 .tools { padding: 12px 16px 8px; }
 input { width: 100%; background: #202125; border: 1px solid #34353a; padding: 10px 12px; border-radius: 8px; }
 input::placeholder { color: #a6a7af; }
 main { max-height: 440px; min-height: 180px; overflow-y: auto; padding: 0 12px 12px; }
 .entry { display: flex; gap: 12px; align-items: center; min-height: 84px; border-radius: 8px; padding: 8px; text-decoration: none; color: inherit; }
 .entry:hover { background: #25262a; }
-.poster { width: 48px; aspect-ratio: 2/3; flex: 0 0 48px; border-radius: 5px; background: #34353a; overflow: hidden; position: relative; }
+.poster { width: 54px; aspect-ratio: 2/3; flex: 0 0 54px; border-radius: 6px; background: #34353a; overflow: hidden; position: relative; }
 .poster-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: #a6a7af; font-size: 20px; font-weight: 600; }
 .poster img { position: relative; width: 100%; height: 100%; object-fit: cover; display: block; }
-.progress { position: absolute; bottom: 0; height: 3px; left: 0; right: 0; background: #555; }
+.progress { position: absolute; bottom: 0; height: 4px; left: 0; right: 0; background: #555; }
 .progress span { display: block; height: 100%; background: #ff876d; }
 .copy { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
 .copy strong { font-weight: 550; overflow-wrap: anywhere; }

@@ -140,7 +140,7 @@ async function main() {
       report.checks.libraryAfter = after;
       report.checks.status = await page.locator('#kr-player-status').innerText();
       report.checks.next = await page.locator('#kr-next-card').innerText();
-      await page.locator('[data-action="history"]').click();
+      await page.locator('[data-action="continue"]').click();
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.getElementById('kr-library').open);
       report.checks.historyEscape = true;
@@ -158,7 +158,7 @@ async function main() {
           const seekAfter = await snapshot(page);
           report.checks.liveSeek = { before: seekBefore.time, after: seekAfter.time, verified: seekAfter.time > seekBefore.time + 15 };
         }
-        await page.locator('[data-action="history"]').click();
+        await page.locator('[data-action="continue"]').click();
         await page.waitForTimeout(1500);
         const saved = await worker.evaluate(async () => (await chrome.storage.local.get('kr-history-v2'))['kr-history-v2']?.['689'] || null);
         report.checks.savedPosition = saved?.position || 0;
@@ -218,14 +218,18 @@ async function main() {
       await page.screenshot({ path: path.join(output, 'live-library-' + version + '.png') });
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.getElementById('kr-library').open);
-      await page.locator('#kr-next-card a').click();
-      await page.waitForURL(/\/film\/688\/?$/, { timeout: 15000 });
-      await page.waitForSelector('#kr-current-title', { timeout: 15000 });
-      report.checks.nextFilm = await page.locator('#kr-current-title').innerText();
-      await page.goBack({ waitUntil: 'domcontentloaded' });
-      await page.waitForURL(/\/film\/689\/?$/, { timeout: 15000 });
-      await page.waitForSelector('#kr-current-title', { timeout: 15000 });
-      report.checks.backToFilm = !(await page.locator('#kr-library').evaluate(e => e.open));
+      const nextLink = page.locator('#kr-next-card a');
+      const nextId = await nextLink.getAttribute('data-film-id');
+      await page.evaluate(() => { window.nextCardFrame = document.querySelector('#kr-player-slot iframe'); });
+      const nextOpened = context.waitForEvent('page', { timeout: 15000 });
+      await nextLink.click();
+      const nextPage = await nextOpened;
+      await nextPage.waitForURL(new RegExp('/film/' + nextId + '/?$'), { timeout: 15000 });
+      await nextPage.waitForSelector('#kr-current-title', { timeout: 15000 });
+      report.checks.nextFilm = await nextPage.locator('#kr-current-title').innerText();
+      await nextPage.close();
+      report.checks.currentTabPreserved = /\/film\/689\/?$/.test(new URL(page.url()).pathname) &&
+        await page.evaluate(() => window.nextCardFrame === document.querySelector('#kr-player-slot iframe'));
       await page.setViewportSize({ width: 390, height: 844 });
       report.checks.mobileWidth = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
       await page.screenshot({ path: path.join(output, 'live-playback-mobile-' + version + '.png') });
@@ -243,7 +247,7 @@ async function main() {
     fs.writeFileSync(path.join(output, 'live-playback-' + (baseline ? 'baseline' : version) + '.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
     if (!report.checks.playbackObserved && !process.exitCode) process.exitCode = 2;
-    else if (!baseline && !process.exitCode && (!report.checks.libraryDuringPlayback || !report.checks.resumeVerified || !report.checks.backToFilm)) process.exitCode = 3;
+    else if (!baseline && !process.exitCode && (!report.checks.libraryDuringPlayback || !report.checks.resumeVerified || !report.checks.currentTabPreserved)) process.exitCode = 3;
   }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

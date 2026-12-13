@@ -3,7 +3,7 @@ const HISTORY = 'kr-history-v2';
 const SAVED = 'kr-saved-v2';
 let history = {};
 let saved = {};
-let view = 'history';
+let view = 'continue';
 const collection = document.getElementById('collection');
 const search = document.getElementById('search');
 
@@ -27,24 +27,35 @@ function valid(records) {
 
 function render() {
   const watched = valid(history).sort((a, b) => b.seenAt - a.seenAt);
+  const unfinished = watched.filter(film => !film.completed && Number(film.position) > 0);
   const queued = valid(saved).sort((a, b) => b.addedAt - a.addedAt);
+  document.getElementById('continue-count').textContent = unfinished.length;
   document.getElementById('history-count').textContent = watched.length;
   document.getElementById('saved-count').textContent = queued.length;
   const query = search.value.trim().toLocaleLowerCase('ru');
-  const items = (view === 'history' ? [...watched.filter(f => !f.completed), ...watched.filter(f => f.completed)] : queued)
+  const items = (view === 'continue' ? unfinished : view === 'history' ? watched : queued)
     .filter(f => !query || f.title.toLocaleLowerCase('ru').includes(query));
+  const tab = document.querySelector('[data-view="' + view + '"]');
+  collection.setAttribute('aria-labelledby', tab?.id || '');
+  collection.setAttribute('aria-label', view === 'continue' ? 'Продолжить просмотр' : view === 'history' ? 'История просмотров' : 'Смотреть позже');
   collection.replaceChildren();
   if (!items.length) {
-    collection.append(node('p', 'empty', query ? 'Ничего не найдено.' : view === 'history'
-      ? 'После просмотра фильма здесь появится история.' : 'Сохраняйте фильмы, чтобы вернуться к ним позже.'));
+    const empty = query ? 'Ничего не найдено.' : view === 'continue'
+      ? 'Здесь появятся фильмы, которые вы начали, но ещё не досмотрели.'
+      : view === 'history' ? 'После начала просмотра здесь появится история.'
+        : 'Сохраняйте фильмы, чтобы вернуться к ним позже.';
+    collection.append(node('p', 'empty', empty));
     return;
   }
   for (const film of items) {
     const record = history[film.id];
+    const continuing = !!record && !record.completed && Number(record.position) > 0;
     const anchor = node('a', 'entry');
     anchor.href = 'https://www.kinokino.win/' + (film.type === 'series' ? 'series' : 'film') + '/' + film.id + '/';
+    anchor.dataset.filmId = film.id;
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
+    anchor.setAttribute('aria-label', (continuing ? 'Продолжить ' : 'Открыть ') + film.title + (continuing ? ' с ' + formatTime(record.position) : ''));
     const poster = node('div', 'poster');
     poster.append(node('span', 'poster-fallback', film.title.trim().slice(0, 1).toUpperCase() || 'К'));
     const image = node('img');
@@ -53,7 +64,7 @@ function render() {
     image.loading = 'lazy';
     image.addEventListener('error', () => image.remove());
     poster.append(image);
-    if (record?.duration > 0 && record.position > 0 && !record.completed) {
+    if (record?.duration > 0 && continuing) {
       const progress = node('div', 'progress');
       const fill = node('span');
       fill.style.width = Math.min(100, 100 * record.position / record.duration) + '%';
@@ -62,8 +73,9 @@ function render() {
     }
     const copy = node('div', 'copy');
     copy.append(node('strong', '', film.title));
-    const details = [film.year, record?.completed ? 'Просмотрено' : record?.position > 0 ? 'Продолжить с ' + formatTime(record.position) : 'Смотреть'];
-    copy.append(node('span', record?.position > 0 && !record.completed ? 'resume' : '', details.filter(Boolean).join(' · ')));
+    const detail = view === 'saved' ? 'В списке' : record?.completed ? 'Просмотрено' : continuing ? 'Продолжить с ' + formatTime(record.position) : 'Открыть';
+    const details = [film.year, detail];
+    copy.append(node('span', continuing && view !== 'saved' ? 'resume' : '', details.filter(Boolean).join(' · ')));
     anchor.append(poster, copy);
     collection.append(anchor);
   }
@@ -73,8 +85,19 @@ document.querySelector('nav').addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (!button) return;
   view = button.dataset.view;
-  for (const item of document.querySelectorAll('[data-view]')) item.setAttribute('aria-pressed', String(item === button));
+  for (const item of document.querySelectorAll('[data-view]')) item.setAttribute('aria-selected', String(item === button));
   render();
+});
+document.querySelector('nav').addEventListener('keydown', event => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  const tabs = [...document.querySelectorAll('[data-view]')];
+  const current = tabs.indexOf(document.activeElement);
+  if (current < 0) return;
+  event.preventDefault();
+  const direction = event.key === 'ArrowRight' ? 1 : -1;
+  const next = tabs[(current + direction + tabs.length) % tabs.length];
+  next.focus();
+  next.click();
 });
 search.addEventListener('input', render);
 chrome.storage.onChanged.addListener((changes, area) => {

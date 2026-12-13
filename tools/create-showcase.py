@@ -60,7 +60,7 @@ def base(title, subtitle, eyebrow):
     draw.text((72, 132), title, font=font(54, True), fill=TEXT, stroke_width=0)
     draw.text((75, 205), subtitle, font=font(25), fill=MUTED)
     draw.text((72, 1070), "KINO ROOM", font=font(18, True), fill=TEXT)
-    draw.text((W - 225, 1070), "VERSION 2.3.0", font=font(17, True), fill=MUTED)
+    draw.text((W - 225, 1070), "VERSION 2.4.0", font=font(17, True), fill=MUTED)
     return im
 
 def load(name):
@@ -70,7 +70,7 @@ def load(name):
 cover = Image.new("RGBA", (W, H), BG + (255,))
 d = ImageDraw.Draw(cover)
 d.rounded_rectangle((72, 86, 84, 150), 6, fill=ACCENT)
-d.text((112, 91), "KINO ROOM  /  2.3.0", font=font(22, True), fill=ACCENT)
+d.text((112, 91), "KINO ROOM  /  2.4.0", font=font(22, True), fill=ACCENT)
 d.text((72, 228), "Твой кинотеатр", font=font(64, True), fill=TEXT)
 d.text((72, 306), "для KinoKino", font=font(64, True), fill=TEXT)
 d.text((76, 424), "Смотри. Сохраняй. Возвращайся", font=font(27), fill=MUTED)
@@ -78,17 +78,17 @@ d.text((76, 472), "к фильму с того же места.", font=font(27),
 d.rounded_rectangle((76, 570, 465, 632), 18, fill=ACCENT)
 d.text((105, 585), "CHROMIUM  ·  BRAVE", font=font(21, True), fill=(24, 22, 23))
 d.text((76, 842), "ОТКРЫТЫЙ ПРОЕКТ · ЛОКАЛЬНАЯ БИБЛИОТЕКА", font=font(17, True), fill=MUTED)
-add_screenshot(cover, load("desktop.png"), (560, 165, 960, 600), 24, (0.5, 0.5))
+add_screenshot(cover, load("desktop.png"), (620, 165, 900, 600), 24, (0.5, 0.0))
 cover.save(OUT / "cover.png", optimize=True)
 
 cards = [
     ("player.png", "watch-1920.png", "Плеер и рекомендации",
      "Фокус на видео, быстрый возврат к просмотру и следующая часть франшизы.",
      "01  /  WATCH"),
-    ("library.png", "live-library-2.3.0.png", "Твоя библиотека",
-     "История, «Смотреть позже», поиск и просмотренные фильмы — в одном месте.",
+    ("library.png", "live-library.png", "Твоя библиотека",
+     "Продолжение, полная история и «Смотреть позже» — в одном месте.",
      "02  /  COLLECTION"),
-    ("resume.png", "live-playback-2.3.0.png", "Продолжай с того же места",
+    ("resume.png", "desktop.png", "Продолжай с того же места",
      "Позиция сохраняется локально, когда выбранный источник поддерживает HTML5.",
      "03  /  CONTINUE"),
 ]
@@ -99,7 +99,7 @@ for filename, source, title, subtitle, eyebrow in cards:
 
 # Mobile card: keep the complete portrait capture visible inside a device frame.
 mobile = base("Кинотеатр в кармане", "Адаптивная компоновка без горизонтальной прокрутки.", "04  /  MOBILE")
-shot = contain(load("live-playback-mobile-2.3.0.png"), (430, 700))
+shot = contain(load("watch-390.png"), (430, 700))
 device = Image.new("RGBA", (470, 740), (0, 0, 0, 0))
 device_draw = ImageDraw.Draw(device)
 device_draw.rounded_rectangle((0, 0, 469, 739), 34, fill=(7, 8, 10), outline=(79, 82, 90), width=3)

@@ -13,12 +13,31 @@
   const kind = match[1];
   const CATALOG = globalThis.KR_CATALOG;
   const known = CATALOG.byId[id];
-  const titleMatch = document.title.replace(/\s*[-–—]\s*Flicksbar.*$/i, '').match(/^(.*?)\s*\((\d{4})\)/);
+  function parsePageTitle() {
+    const candidates = [
+      document.title,
+      document.querySelector('h1:not(#kr-current-title)')?.textContent,
+      document.querySelector('meta[property="og:title"]')?.content
+    ];
+    for (const value of candidates) {
+      if (typeof value !== 'string' || !value.trim()) continue;
+      const cleaned = value.trim().replace(/\s*[|–—-]\s*(?:Flicksbar|KinoKino|FixtyFlux).*$/i, '').trim();
+      if (!cleaned || /^(?:Flicksbar|KinoKino|FixtyFlux)$/i.test(cleaned)) continue;
+      const yearMatch = cleaned.match(/\b((?:19|20)\d{2})\b/);
+      const title = cleaned
+        .replace(/\s*[\[(]((?:19|20)\d{2})[\])]\s*$/, '')
+        .replace(/\s*[|–—-]\s*((?:19|20)\d{2})\s*$/, '')
+        .trim();
+      if (title) return { title, year: yearMatch ? Number(yearMatch[1]) : null };
+    }
+    return { title: null, year: null };
+  }
+  let lastPageTitle = parsePageTitle();
   const current = {
     id,
     type: kind,
-    title: known?.title || titleMatch?.[1]?.trim() || 'Фильм №' + id,
-    year: known?.year || (titleMatch ? Number(titleMatch[2]) : null),
+    title: known?.title || lastPageTitle.title || 'Фильм №' + id,
+    year: known?.year || lastPageTitle.year || null,
     group: known?.group || '',
     genre: known?.genre || ''
   };
@@ -38,12 +57,13 @@
   let pendingWrites = 0;
   let toastTimer;
   let mountObserver;
+  let titleObserver;
   let handshakeTimer;
   let sourceTimer;
   let frameSrc = '';
   let originalAnchor;
   let nativeMode = false;
-  let libraryView = 'history';
+  let libraryView = 'continue';
   let libraryTrigger = null;
   let libraryDirty = false;
   let recommendationsExpanded = false;
@@ -103,6 +123,92 @@
     return hours ? hours + ':' + String(minutes).padStart(2, '0') + ':' + secs : String(minutes).padStart(2, '0') + ':' + secs;
   }
 
+  const stalePageTitles = new Set();
+
+  function renderFilmMeta() {
+    const type = el('#kr-film-type');
+    const year = el('#kr-film-year');
+    const genre = el('#kr-film-tag');
+    if (type) type.textContent = kind === 'series' ? 'Сериал' : 'Фильм';
+    const hasYear = Number.isFinite(Number(current.year)) && Number(current.year) > 0;
+    const hasGenre = typeof current.genre === 'string' && !!current.genre.trim();
+    if (year) {
+      year.textContent = hasYear ? String(current.year) : '';
+      year.hidden = !hasYear;
+    }
+    if (genre) {
+      genre.textContent = hasGenre ? current.genre : '';
+      genre.hidden = !hasGenre;
+    }
+    const firstSeparator = el('#kr-meta-separator-1');
+    const secondSeparator = el('#kr-meta-separator-2');
+    if (firstSeparator) firstSeparator.hidden = !(hasYear || hasGenre);
+    if (secondSeparator) secondSeparator.hidden = !(hasYear && hasGenre);
+  }
+
+  function syncStoredMetadata() {
+    if (!ready || !storageAvailable) return;
+    const updateRecord = record => {
+      if (!record || typeof record !== 'object') return null;
+      const next = { ...record };
+      if (current.title && (String(record.title || '').startsWith('Фильм №') || stalePageTitles.has(record.title))) {
+        next.title = current.title;
+      }
+      if (!next.year && current.year) next.year = current.year;
+      return next.title !== record.title || next.year !== record.year ? next : null;
+    };
+    const historyUpdate = updateRecord(history[id]);
+    if (historyUpdate) {
+      history[id] = historyUpdate;
+      queueStore(STORAGE_HISTORY, { set: { [id]: historyUpdate } });
+    }
+    const savedUpdate = updateRecord(saved[id]);
+    if (savedUpdate) {
+      saved[id] = savedUpdate;
+      queueStore(STORAGE_SAVED, { set: { [id]: savedUpdate } });
+    }
+    stalePageTitles.clear();
+  }
+
+  function syncFilmHeader() {
+    const parsed = parsePageTitle();
+    const previous = lastPageTitle;
+    const titleChanged = !!parsed.title && parsed.title !== previous.title;
+    if (!known?.title && titleChanged) {
+      if (previous.title) stalePageTitles.add(previous.title);
+      current.title = parsed.title;
+    }
+    if (!known?.year && parsed.year && parsed.year !== current.year) current.year = parsed.year;
+    lastPageTitle = parsed;
+    const title = el('#kr-current-title');
+    if (title) title.textContent = current.title;
+    renderFilmMeta();
+    const poster = el('#kr-title-poster');
+    if (poster) {
+      const words = current.title.split(/\s+/).filter(Boolean);
+      const initials = words.slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('ru') || 'KR';
+      const fallback = poster.querySelector('.kr-title-poster-fallback');
+      if (fallback) fallback.textContent = initials;
+      let image = poster.querySelector('img');
+      if (!image && poster.dataset.imageFailed !== 'true') {
+        image = document.createElement('img');
+        image.alt = '';
+        image.loading = 'eager';
+        image.decoding = 'async';
+        image.addEventListener('error', () => {
+          poster.dataset.imageFailed = 'true';
+          image.remove();
+        }, { once: true });
+        poster.append(image);
+      }
+      if (image) {
+        const source = 'https://st.kp.yandex.net/images/film_iphone/iphone360_' + id + '.jpg';
+        if (image.getAttribute('src') !== source) image.src = source;
+      }
+    }
+    if (ready && storageAvailable && (titleChanged || current.year)) syncStoredMetadata();
+  }
+
   function filmUrl(film) {
     return location.origin + '/' + (film.type === 'series' ? 'series' : 'film') + '/' + film.id + '/';
   }
@@ -116,15 +222,16 @@
           '<span class="kr-brand-mark">' + icon('play', 20) + '</span><span class="kr-brand-type"><strong>Kino Room</strong></span>' +
         '</button>' +
         '<nav class="kr-nav" aria-label="Разделы">' +
-          '<button type="button" class="kr-nav-item kr-nav-current" data-action="watch" aria-current="page">' + icon('play') + ' <span class="kr-nav-label">К просмотру</span></button>' +
-          '<button type="button" class="kr-nav-item" data-action="history">' + icon('clock') + ' История</button>' +
-          '<button type="button" class="kr-nav-item" data-action="saved">' + icon('heart') + ' Смотреть позже <span id="kr-saved-count">0</span></button>' +
+          '<button type="button" class="kr-nav-item kr-nav-current" data-action="watch" aria-label="К просмотру" aria-current="page">' + icon('play') + ' <span class="kr-nav-label">К просмотру</span></button>' +
+          '<button type="button" class="kr-nav-item" data-action="continue" aria-label="Продолжить просмотр">' + icon('play') + ' <span class="kr-nav-label">Продолжить</span> <span id="kr-continue-count" class="kr-nav-count">0</span></button>' +
+          '<button type="button" class="kr-nav-item" data-action="saved" aria-label="Мой список">' + icon('heart') + ' <span class="kr-nav-label">Мой список</span> <span id="kr-saved-count" class="kr-nav-count">0</span></button>' +
         '</nav>' +
       '</div></header>' +
       '<main class="kr-container">' +
         '<div class="kr-watch-layout"><section id="kr-watch" class="kr-watch" aria-labelledby="kr-current-title" tabindex="-1">' +
         '<section class="kr-titlebar" aria-labelledby="kr-current-title">' +
-          '<div class="kr-film-title"><div class="kr-meta"><span id="kr-film-type"></span><span class="kr-meta-separator"></span><span id="kr-film-year"></span><span class="kr-meta-separator"></span><span id="kr-film-tag">Кино</span></div>' +
+          '<div id="kr-title-poster" class="kr-title-poster" aria-hidden="true"><span class="kr-title-poster-fallback"></span></div>' +
+          '<div class="kr-film-title"><div id="kr-film-meta" class="kr-meta"><span id="kr-film-type"></span><span id="kr-meta-separator-1" class="kr-meta-separator" hidden></span><span id="kr-film-year" hidden></span><span id="kr-meta-separator-2" class="kr-meta-separator" hidden></span><span id="kr-film-tag" hidden></span></div>' +
           '<h1 id="kr-current-title"></h1></div>' +
         '</section>' +
         '<div id="kr-resume" class="kr-resume" hidden><div><strong>Продолжить просмотр?</strong><span id="kr-resume-details"></span></div><div class="kr-resume-actions"><button type="button" data-action="start-over" class="kr-action-outline">С начала</button><button type="button" data-action="resume" class="kr-action-primary">' + icon('play') + ' Продолжить</button><button type="button" data-action="new-position" class="kr-action-outline" hidden>Сохранять текущий просмотр</button></div></div>' +
@@ -151,7 +258,7 @@
           '<div class="kr-control-hint" id="kr-control-hint" hidden>Этот источник использует отдельный плеер. Управляйте видео внутри него, а здесь можно сменить источник.</div>' +
         '</div>' +
         '<div class="kr-watch-actions"><div class="kr-title-actions"><button type="button" id="kr-save-current" class="kr-action-outline" data-action="save-current">' + icon('heart') + ' Смотреть позже</button>' +
-          '<button type="button" id="kr-mark-current" class="kr-action-outline" data-action="mark-current">' + icon('check') + ' Отметить просмотренным</button></div><span id="kr-player-status" role="status">Подключаем плеер</span></div>' +
+          '<button type="button" id="kr-mark-current" class="kr-action-outline" data-action="mark-current">' + icon('check') + ' Отметить просмотренным</button></div><div class="kr-watch-feedback"><span id="kr-player-status" role="status">Подключаем плеер</span><div id="kr-toast" class="kr-toast" role="status" aria-live="polite" hidden></div></div></div>' +
         '<div class="kr-watch-tools"><button type="button" data-action="theater" aria-pressed="false">Широкий экран</button><button type="button" data-action="retry">Переподключить плеер</button><button type="button" data-action="original" title="Исходный вид может перезапустить плеер">Исходная страница</button><a href="https://www.kinopoisk.ru/' + kind + '/' + id + '/" target="_blank" rel="noopener noreferrer">О фильме на Кинопоиске ' + icon('arrow', 16) + '</a></div>' +
         '<details class="kr-shortcut-help"><summary>Управление с клавиатуры</summary><p><kbd>Пробел</kbd> пауза · <kbd>J</kbd> / <kbd>L</kbd> ±10 сек · <kbd>F</kbd> полный экран. Внутри плеера действуют его клавиши.</p></details>' +
         '</section><aside class="kr-rail" aria-label="Рекомендации">' +
@@ -161,21 +268,27 @@
         '<footer class="kr-footer"><span>История и коллекция хранятся в этом браузере</span><span>Kino Room</span></footer>' +
         '<dialog id="kr-library" class="kr-library" aria-labelledby="kr-library-title">' +
           '<div class="kr-library-head"><div><h2 id="kr-library-title">Моя библиотека</h2><p id="kr-library-current"></p></div><button type="button" class="kr-action-primary" data-action="close-library">' + icon('back') + ' К просмотру</button></div>' +
-          '<div class="kr-library-tabs" role="group" aria-label="Разделы библиотеки"><button type="button" data-library-view="history" aria-pressed="true">' + icon('clock') + ' История <span id="kr-stat-total">0</span></button><button type="button" data-library-view="saved" aria-pressed="false">' + icon('heart') + ' Смотреть позже <span id="kr-saved-count-aside">0</span></button></div>' +
-          '<div class="kr-library-tools"><input id="kr-library-search" type="search" placeholder="Поиск по названию" aria-label="Поиск по библиотеке"><select id="kr-history-filter" aria-label="Фильтр истории"><option value="all">Вся история</option><option value="unfinished">Не досмотрено</option><option value="completed">Просмотрено</option></select></div>' +
-          '<div class="kr-library-content"><section id="kr-history" class="kr-section"><div class="kr-library-summary"><span><span id="kr-stat-finished">0</span> просмотрено</span></div><div id="kr-history-cards" class="kr-film-row"></div></section><section id="kr-saved" class="kr-section" hidden><div id="kr-saved-items"></div></section></div>' +
+          '<div class="kr-library-tabs" role="tablist" aria-label="Разделы библиотеки">' +
+            '<button type="button" id="kr-tab-continue" role="tab" data-library-view="continue" aria-selected="true" aria-controls="kr-continue">' + icon('play') + ' Продолжить <span id="kr-continue-count-aside">0</span></button>' +
+            '<button type="button" id="kr-tab-history" role="tab" data-library-view="history" aria-selected="false" aria-controls="kr-history">' + icon('clock') + ' История <span id="kr-stat-total">0</span></button>' +
+            '<button type="button" id="kr-tab-saved" role="tab" data-library-view="saved" aria-selected="false" aria-controls="kr-saved">' + icon('heart') + ' Смотреть позже <span id="kr-saved-count-aside">0</span></button>' +
+          '</div>' +
+          '<div class="kr-library-tools" id="kr-library-tools"><input id="kr-library-search" type="search" placeholder="Поиск по названию" aria-label="Поиск по библиотеке"><select id="kr-history-filter" aria-label="Фильтр истории"><option value="all">Вся история</option><option value="unfinished">Не досмотрено</option><option value="completed">Просмотрено</option></select></div>' +
+          '<div class="kr-library-content">' +
+            '<section id="kr-continue" class="kr-section" role="tabpanel" aria-labelledby="kr-tab-continue"><div class="kr-library-summary">Фильмы, которые вы начали, но ещё не досмотрели.</div><div id="kr-continue-cards" class="kr-film-row"></div></section>' +
+            '<section id="kr-history" class="kr-section" role="tabpanel" aria-labelledby="kr-tab-history" hidden><div class="kr-library-summary"><span><span id="kr-stat-finished">0</span> просмотрено</span></div><div id="kr-history-cards" class="kr-film-row"></div></section>' +
+            '<section id="kr-saved" class="kr-section" role="tabpanel" aria-labelledby="kr-tab-saved" hidden><div id="kr-saved-items"></div></section>' +
+          '</div>' +
           '<div id="kr-library-toast" class="kr-library-toast" role="status" hidden></div><div class="kr-library-footer"><button type="button" data-action="export" class="kr-link-action">' + icon('download', 16) + ' Экспорт</button><button type="button" data-action="import" class="kr-link-action">' + icon('upload', 16) + ' Импорт</button><button type="button" data-action="clear-history" class="kr-link-action kr-danger">' + icon('trash', 16) + ' Очистить историю</button></div>' +
         '</dialog>' +
         '<input type="file" id="kr-import-file" accept=".json,application/json" hidden>' +
-        '<div id="kr-toast" class="kr-toast" role="status" aria-live="polite" hidden></div>' +
       '</main>';
 
     document.body.prepend(app);
     document.body.classList.add('kr-active');
-    el('#kr-current-title').textContent = current.title;
-    el('#kr-film-year').textContent = current.year || 'Год неизвестен';
-    el('#kr-film-type').textContent = kind === 'series' ? 'Сериал' : 'Фильм';
-    el('#kr-film-tag').textContent = current.genre || 'Кино';
+    syncFilmHeader();
+    titleObserver = new MutationObserver(() => syncFilmHeader());
+    if (document.head) titleObserver.observe(document.head, { childList: true, characterData: true, subtree: true });
     app.addEventListener('click', handleClick);
     app.addEventListener('change', handleChange);
     el('#kr-library-search').addEventListener('input', () => renderLibrary(true));
@@ -193,7 +306,13 @@
     window.addEventListener('keydown', handleKeydown);
     window.addEventListener('message', handlePlayerMessage);
     window.addEventListener('pagehide', flushProgress);
-    window.addEventListener('pagehide', () => { clearInterval(handshakeTimer); clearTimeout(sourceTimer); clearTimeout(resumeTimer); clearTimeout(metadataTimer); });
+    window.addEventListener('pagehide', () => {
+      clearInterval(handshakeTimer);
+      clearTimeout(sourceTimer);
+      clearTimeout(resumeTimer);
+      clearTimeout(metadataTimer);
+      titleObserver?.disconnect();
+    });
     window.addEventListener('pageshow', event => { if (event.persisted) { syncLibraryRoute(); scanPlayer(); startHandshake(); } });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) flushProgress();
@@ -242,17 +361,20 @@
   }
 
   function libraryRoute() {
-    return /^#kr-(history|saved)$/.exec(location.hash)?.[1] || null;
+    return /^#kr-(continue|history|saved)$/.exec(location.hash)?.[1] || null;
   }
 
   function setLibraryView(view) {
-    libraryView = view === 'saved' ? 'saved' : 'history';
+    libraryView = ['continue', 'history', 'saved'].includes(view) ? view : 'continue';
+    el('#kr-continue').hidden = libraryView !== 'continue';
     el('#kr-history').hidden = libraryView !== 'history';
     el('#kr-saved').hidden = libraryView !== 'saved';
     el('#kr-history-filter').hidden = libraryView !== 'history';
     el('#kr-library-current').textContent = 'Сейчас открыт: ' + current.title;
     for (const button of document.querySelectorAll('#kr-shell [data-library-view]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.libraryView === libraryView));
+      const selected = button.dataset.libraryView === libraryView;
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
     }
     renderLibrary(true);
   }
@@ -430,7 +552,7 @@
         const previous = history[id];
         const remembered = previous && !previous.completed && previous.position > 0 ? ' Сохранённая позиция: ' + formatTime(previous.position) + '.' : '';
         el('#kr-control-hint').textContent = getFrame()
-          ? 'Используйте кнопки самого плеера. Автосохранение позиции для этого источника недоступно.' + remembered
+          ? 'Управляйте видео встроенными кнопками. Дополнительное управление и сохранение позиции для этого источника недоступны.' + remembered
           : 'Плеер не загрузился. Переподключите его или откройте исходную страницу.';
         const loading = el('.kr-loading');
         if (loading && !getFrame()) loading.textContent = 'Плеер не найден. Попробуйте переподключение.';
@@ -519,9 +641,9 @@
       if (state.advertisementActive) {
         clearTimeout(metadataTimer);
         metadataWaitStarted = 0;
-        setStatus('Встроенный плеер занят');
+        setStatus('Плеер занят сторонним содержимым');
         el('#kr-control-hint').hidden = false;
-        el('#kr-control-hint').textContent = 'Дополнительное управление и запись позиции временно недоступны.';
+        el('#kr-control-hint').textContent = 'Видеоплеер временно занят сторонним содержимым. Управление и сохранение позиции возобновятся, когда видео станет доступно.';
         return;
       }
       if (!metadataWaitStarted) {
@@ -581,22 +703,22 @@
 
   function updateWaitingHint() {
     const delayed = metadataWaitStarted && Date.now() - metadataWaitStarted >= 12000;
-    setStatus(delayed ? 'Видео ещё не загрузилось' : 'HTML5 • ожидаем видео');
+    setStatus(delayed ? 'Видео ещё не загрузилось' : 'Ожидаем видео');
     el('#kr-control-hint').hidden = false;
     const previous = history[id];
     const remembered = previous && !previous.completed && previous.position > 0 ? ' Сохранённая позиция: ' + formatTime(previous.position) + '.' : '';
     el('#kr-control-hint').textContent = (delayed
-      ? 'Запустите или продолжите просмотр внутри плеера. Если видео не загружается, выберите другой источник или переподключите плеер.'
-      : 'Запустите видео или выберите «Продолжить просмотр» внутри плеера.') + remembered;
+      ? 'Плеер пока не передал данные о видео. Попробуйте другой источник или переподключение.'
+      : 'Нажмите Play внутри видеоплеера. Если видео не запускается, попробуйте другой источник.') + remembered;
   }
 
   function updateReadyHint(state) {
-    setStatus(!storageAvailable || !state.seekable ? 'HTML5 • позиция недоступна' :
-      pendingResume ? 'HTML5 • сохранённая позиция защищена' : 'HTML5 • автосохранение');
+    setStatus(!storageAvailable ? 'Сохранение недоступно' : !state.seekable ? 'Перемотка недоступна' :
+      pendingResume ? 'Сохранённая позиция защищена' : 'Позиция сохраняется');
     el('#kr-control-hint').hidden = storageAvailable && state.seekable;
     if (!el('#kr-control-hint').hidden) el('#kr-control-hint').textContent = storageAvailable
-      ? 'Этот источник пока не разрешает перемотку. Сохранённая позиция не будет заменена.'
-      : 'Хранилище недоступно. Просмотр возможен, но позиция не сохраняется.';
+      ? 'Этот источник не позволяет перематывать видео. Сохранённая позиция не будет заменена.'
+      : 'Локальное хранилище недоступно. Видео можно смотреть, но прогресс не сохранится.';
   }
 
   function offerResume(state) {
@@ -695,6 +817,10 @@
     const record = history[film.id];
     const link = node('a', 'kr-film-card');
     link.href = filmUrl(film);
+    if (options.targetBlank) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
     link.dataset.filmId = film.id;
     if (film.id === id) link.setAttribute('aria-label', 'Вернуться к текущему фильму: ' + film.title);
     link.title = 'Открыть «' + film.title + '»';
@@ -717,14 +843,15 @@
     }
     const copy = node('div', 'kr-card-text');
     copy.append(node('strong', '', film.title));
-    const detail = record?.completed ? 'Просмотрено' : record?.position > 0 ? 'С ' + formatTime(record.position) : options.note || film.genre;
-    copy.append(node('span', '', [film.year, detail].filter(Boolean).join(' · ') || 'Фильм'));
+    const continuing = !!record && !record.completed && record.position > 0;
+    const detail = record?.completed ? 'Просмотрено' : continuing ? 'Продолжить с ' + formatTime(record.position) : options.note || film.genre;
+    copy.append(node('span', continuing ? 'kr-card-action' : '', [film.year, detail].filter(Boolean).join(' · ') || 'Фильм'));
     if (film.id === id) copy.append(node('span', 'kr-now-playing', 'Текущий фильм'));
     link.append(poster, copy);
     return link;
   }
 
-  function fillCards(selector, films, note) {
+  function fillCards(selector, films, note, options = {}) {
     const target = el(selector);
     if (!target) return;
     target.replaceChildren();
@@ -733,7 +860,7 @@
       target.append(empty);
       return;
     }
-    for (const film of films) target.append(makeCard(film));
+    for (const film of films) target.append(makeCard(film, options));
   }
 
   function uniqueFilms(films) {
@@ -784,6 +911,8 @@
       target.replaceChildren();
       const link = node('a', 'kr-next-feature');
       link.href = filmUrl(next);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
       link.dataset.filmId = next.id;
       const image = node('div', 'kr-next-art');
       const img = document.createElement('img');
@@ -810,7 +939,7 @@
   }
 
   function renderRecommendationCards() {
-    fillCards('#kr-recommend-cards', recommendationsExpanded ? recommendedFilms : recommendedFilms.slice(0, 6));
+    fillCards('#kr-recommend-cards', recommendationsExpanded ? recommendedFilms : recommendedFilms.slice(0, 6), '', { targetBlank: true });
     const button = el('[data-action="recommend-more"]');
     button.hidden = recommendedFilms.length <= 6;
     button.textContent = recommendationsExpanded ? 'Свернуть' : 'Показать ещё ' + (recommendedFilms.length - 6);
@@ -822,14 +951,17 @@
     const records = Object.values(history)
       .filter(record => record && /^\d{1,9}$/.test(record.id) && typeof record.title === 'string')
       .sort((a, b) => b.seenAt - a.seenAt);
+    const unfinished = records.filter(record => !record.completed && Number(record.position) > 0);
     el('#kr-stat-total').textContent = records.length;
     el('#kr-stat-finished').textContent = records.filter(record => record.completed).length;
+    el('#kr-continue-count').textContent = unfinished.length;
+    el('#kr-continue-count-aside').textContent = unfinished.length;
     const savedItems = Object.values(saved).filter(record => record && /^\d{1,9}$/.test(record.id) && typeof record.title === 'string').sort((a, b) => b.addedAt - a.addedAt);
     el('#kr-saved-count').textContent = savedItems.length;
     el('#kr-saved-count-aside').textContent = savedItems.length;
     updateControls();
     const dialog = el('#kr-library');
-    if (!force && (!dialog.open || document.activeElement?.closest('#kr-history-cards, #kr-saved-items'))) {
+    if (!force && (!dialog.open || document.activeElement?.closest('#kr-continue-cards, #kr-history-cards, #kr-saved-items'))) {
       libraryDirty = true;
       return;
     }
@@ -837,6 +969,12 @@
     const query = el('#kr-library-search').value.trim().toLocaleLowerCase('ru');
     const filter = el('#kr-history-filter').value;
     const matches = film => !query || film.title.toLocaleLowerCase('ru').includes(query);
+    const visibleContinue = unfinished.filter(matches);
+    fillCards('#kr-continue-cards', visibleContinue, query
+      ? 'Нет фильмов по этому запросу.'
+      : unfinished.length
+        ? 'Нет незавершённых фильмов по этому запросу.'
+        : 'Здесь появятся фильмы, которые вы начали, но не досмотрели. Сохранённая позиция будет показана, если источник поддерживает перемотку.');
     const visibleHistory = records.filter(record => matches(record) &&
       (filter === 'all' || (filter === 'completed' ? record.completed : !record.completed)));
     fillCards('#kr-history-cards', visibleHistory, records.length
@@ -861,6 +999,11 @@
     }
   }
 
+  function sourceLabel(item) {
+    const raw = item?.getAttribute('title') || item?.textContent || '';
+    return raw.replace(/^\s*\d+\s*::\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Источник видео';
+  }
+
   function renderSources() {
     const sourceList = el('#kr-source-list');
     if (!sourceList) return;
@@ -868,8 +1011,9 @@
     const sources = getSourceItems();
     const active = sources.findIndex(item => item.classList.contains('kinobox__menuItem--active'));
     const sourceButton = el('[data-action="sources"]');
-    const label = active >= 0 ? 'Источник ' + (active + 1) + ' из ' + sources.length : 'Источники';
-    sourceButton.innerHTML = icon('settings') + ' ' + label;
+    const label = active >= 0 ? sourceLabel(sources[active]) : 'Выбрать источник';
+    sourceButton.innerHTML = icon('settings');
+    sourceButton.append(document.createTextNode(' ' + label));
     sourceButton.setAttribute('aria-label', label + '. Выбрать источник');
     if (!sources.length) {
       sourceList.append(node('p', 'kr-empty', 'Другие источники на этой странице не найдены.'));
@@ -884,8 +1028,7 @@
       const selected = original.classList.contains('kinobox__menuItem--active');
       if (selected) button.classList.add('kr-source-active');
       button.setAttribute('aria-pressed', String(selected));
-      const label = original.getAttribute('title') || original.textContent.trim();
-      button.append(node('span', '', 'Источник ' + (index + 1)), node('small', '', label.replace(/^\d+\s*::\s*/, '').slice(0, 100)));
+      button.append(node('span', '', 'Источник ' + (index + 1)), node('small', '', sourceLabel(original)));
       if (selected) button.append(node('span', 'kr-source-check', '✓'));
       sourceList.append(button);
     }
@@ -1075,8 +1218,8 @@
         renderLibrary(true);
         break;
       }
-      case 'history':
-        openLibrary('history', event.target.closest('button'));
+      case 'continue':
+        openLibrary('continue', event.target.closest('button'));
         break;
       case 'saved':
         openLibrary('saved', event.target.closest('button'));
@@ -1139,7 +1282,20 @@
       event.preventDefault();
       return;
     }
-    if (nativeMode || el('#kr-library').open || event.defaultPrevented || event.isComposing ||
+    if (el('#kr-library').open) {
+      const tabs = [...el('#kr-library').querySelectorAll('[role="tab"]')];
+      const currentIndex = tabs.indexOf(document.activeElement);
+      if (currentIndex >= 0 && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+          (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        const next = tabs[nextIndex];
+        event.preventDefault();
+        openLibrary(next.dataset.libraryView, next);
+        next.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (nativeMode || event.defaultPrevented || event.isComposing ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat ||
         event.target?.closest?.('a, summary, [role="button"]') ||
         /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(event.target?.tagName || '') || event.target?.isContentEditable) return;
@@ -1270,6 +1426,7 @@
       notify('Локальное хранилище недоступно.');
     }
     ready = true;
+    syncStoredMetadata();
     renderLibrary(true);
     renderRecommendations();
     if (lastState && bridgeReady) {
@@ -1281,7 +1438,8 @@
       metadata = response.data;
       if (!known && metadata.title && current.title.startsWith('Фильм №')) {
         current.title = metadata.title;
-        el('#kr-current-title').textContent = current.title;
+        syncFilmHeader();
+        syncStoredMetadata();
       }
       renderRecommendations();
     });
