@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -30,7 +30,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -43,11 +43,14 @@ jobs:
       - name: Check Python scripts
         run: python -m py_compile tools/package.py tools/create-showcase.py
 
-      - name: Run deterministic regression tests
-        run: |
-          npm run test:background
-          npm run test:kinopoisk
-          npm run test:extension
+      - name: Run background regression tests
+        run: npm run test:background
+
+      - name: Run Kinopoisk browser tests
+        run: npm run test:kinopoisk
+
+      - name: Run extension integration tests
+        run: npm run test:extension
 
       - name: Build release archive
         run: python tools/package.py
