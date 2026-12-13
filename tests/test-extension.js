@@ -39,9 +39,12 @@ const iframeHtml = '<!doctype html><html lang="ru"><head><meta charset="UTF-8"><
   'html,body{margin:0;width:100%;height:100%;overflow:hidden}#allplay{position:relative;width:100%;height:100%;background:#000}' +
   '.allplay__video{position:absolute;inset:0;width:100%;height:100%;background:#000}' +
   '.allplay__control--overlaid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;' +
-  'align-items:center;justify-content:flex-start;padding:0 0 0 12px}' +
-  '.allplay__control--overlaid svg{display:block;width:24px;height:24px;margin-left:8px}' +
-  '.allplay__control--overlaid.is-playing{display:none}' +
+  'align-items:center;justify-content:center;padding:0;width:68px;height:68px;border:0;border-radius:50%;background:#252525;color:#fff;transition:background-color .16s}' +
+  '.allplay__control--overlaid svg{display:block;width:28px;height:28px;margin:0}' +
+  '.allplay__control--overlaid:hover{background:#444}.allplay__control--overlaid:focus-visible{outline:2px solid white;outline-offset:3px}' +
+  '.allplay__control--overlaid:disabled{opacity:.5}.allplay__control--overlaid[hidden],.allplay__control--overlaid.is-playing{display:none}' +
+  '@media(max-width:340px){.allplay__control--overlaid{width:52px;height:52px}.allplay__control--overlaid svg{width:24px;height:24px}}' +
+  '@media(prefers-reduced-motion:reduce){.allplay__control--overlaid{transition:none}}' +
   '</style></head><body><div id="allplay">' +
   '<video id="test-video" class="allplay__video" preload="auto" src="/fixture.mp4" controls></video>' +
   '<button type="button" class="allplay__control allplay__control--overlaid" aria-label="Play">' +

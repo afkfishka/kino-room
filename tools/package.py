@@ -14,7 +14,6 @@ runtime = [
     "cinema.js",
     "cinema.css",
     "player-bridge.js",
-    "player-skin.css",
     "background.js",
     "popup.html",
     "popup.js",

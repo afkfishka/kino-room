@@ -6,16 +6,20 @@
 
 <p align="center">
   <strong>Кинотеатр и личная библиотека для KinoKino</strong><br>
-  Chromium · Brave · Manifest V3 · Версия 2.4.2 · Projection Room
+  Chromium · Brave · Manifest V3 · Версия 2.4.3 · Projection Room
 </p>
 
 <p align="center">
-  <a href="https://github.com/afkfishka/kino-room/releases/tag/v2.4.2"><strong>Релиз 2.4.2</strong></a>
+  <a href="https://github.com/afkfishka/kino-room/releases/tag/v2.4.3"><strong>Релиз 2.4.3</strong></a>
   ·
-  <a href="https://github.com/afkfishka/kino-room/releases/download/v2.4.2/KinoRoom-2.4.2.zip">ZIP для установки</a>
+  <a href="https://github.com/afkfishka/kino-room/releases/download/v2.4.3/KinoRoom-2.4.3.zip">ZIP для установки</a>
 </p>
 
 Kino Room превращает страницу просмотра KinoKino в удобный кинотеатр: помогает перейти с Кинопоиска, продолжить фильм с сохранённой позиции, вести локальную историю и список «Смотреть позже», находить продолжения и похожие фильмы.
+
+## Исправление 2.4.3
+
+Расширение больше не внедряет CSS во внешний видеоплеер. Размеры, положение, видимость и оформление его кнопок определяет сам провайдер. Интерфейс Projection Room и HTML5-мост сохранены.
 
 ## Что нового в 2.4.2 — Projection Room
 
@@ -78,7 +82,7 @@ Kino Room превращает страницу просмотра KinoKino в �
 
 Расширение устанавливается вручную из ZIP. Публикация в Chrome Web Store не требуется.
 
-1. **Скачайте архив:** [KinoRoom-2.4.2.zip](https://github.com/afkfishka/kino-room/releases/download/v2.4.2/KinoRoom-2.4.2.zip).
+1. **Скачайте архив:** [KinoRoom-2.4.3.zip](https://github.com/afkfishka/kino-room/releases/download/v2.4.3/KinoRoom-2.4.3.zip).
 2. **Распакуйте ZIP** в постоянную папку, например **Документы/KinoRoom**. Не запускайте расширение прямо из архива.
 3. Откройте страницу расширений:
    - Brave: **brave://extensions**
@@ -142,7 +146,7 @@ Kino Room превращает страницу просмотра KinoKino в �
 | content.js | Кнопка перехода с Кинопоиска |
 | catalog.js | Метаданные и каталог фильмов |
 | cinema.js, cinema.css | Экран просмотра, библиотека и навигация |
-| player-bridge.js, player-skin.css | Безопасный мост к совместимому HTML5-плееру |
+| player-bridge.js | Безопасный мост к совместимому HTML5-плееру без изменения его CSS |
 | background.js | Локальное хранилище, история и рекомендации |
 | popup.html, popup.js, popup.css | Быстрый доступ к библиотеке |
 | options.html, options.js, options.css | Локальные настройки просмотра |
@@ -155,6 +159,7 @@ npx playwright install chromium
 npm run test:background
 npm run test:kinopoisk
 npm run test:extension
+npm run test:player-style
 ~~~
 
 Браузерные тесты используют отдельный временный профиль и локальный тестовый MP4. Живые проверки можно запустить командами npm run test:smoke и npm run test:live: они обращаются к публичному сайту и обычным пользовательским элементам управления, не извлекая потоки и не обходя DRM.
@@ -171,7 +176,7 @@ python tools/create-showcase.py
 python tools/package.py
 ~~~
 
-Проверки: [docs/validation-2.4.2.md](docs/validation-2.4.2.md). Предыдущая версия: [2.4.1](docs/validation-2.4.1.md).
+Проверки: [docs/validation-2.4.3.md](docs/validation-2.4.3.md). Предыдущая версия: [2.4.2](docs/validation-2.4.2.md).
 
 ## Обратная связь
 

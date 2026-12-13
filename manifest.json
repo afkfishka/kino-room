@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kino Room — кинотеатр и коллекция",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "description": "Удобный кинотеатр для KinoKino: продолжение просмотра, библиотека, история, рекомендации и выбор источника. Сохраняет кнопку перехода с Кинопоиска.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -33,7 +33,6 @@
     {
       "matches": ["https://theatre.stravers.live/*"],
       "js": ["player-bridge.js"],
-      "css": ["player-skin.css"],
       "run_at": "document_idle",
       "all_frames": true
     }
