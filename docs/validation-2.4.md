@@ -1,6 +1,6 @@
 # Kino Room 2.4.0 — release candidate validation
 
-Проверка рабочей ветки `ux/2.4.0-refresh`. Основной профиль Brave/Chrome не использовался и не изменялся.
+Проверка рабочей ветки `ux/2.4.0-refresh`. Функциональные и браузерные тесты выполнялись в изолированном Chromium; основной профиль Brave не использовался и не изменялся.
 
 ## Изменения UX/UI
 
@@ -42,7 +42,7 @@ Live playback проверен на ZIP 2.4.0 в отдельном профил
 
 ## Архив и публикация
 
-Собран `KinoRoom-2.4.0.zip`: 21 runtime-файл, manifest version `2.4.0`, `ZipFile.testzip()` вернул `None`. Архив содержит README, обновлённые showcase-изображения и этот validation report.
+Собран `KinoRoom-2.4.0.zip`: 21 файл, manifest version `2.4.0`, `ZipFile.testzip()` вернул `None`. Архив содержит runtime-файлы, README, обновлённые showcase-изображения и этот validation report.
 
 GitHub Actions workflow [Validate](https://github.com/afkfishka/kino-room/actions/workflows/validate.yml) успешно выполнен на release commit, на который указывает тег `v2.4.0`. Успешны установка зависимостей и Chromium, JavaScript/Python syntax checks, background tests, Kinopoisk browser tests, extension integration tests и сборка архива. Workflow использует `actions/checkout@v7`, `actions/setup-node@v7` и `actions/setup-python@v7`; отдельные шаги позволяют определить конкретный упавший тест.
 
