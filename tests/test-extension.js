@@ -534,4 +534,10 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
+main().catch(error => {
+  const detail = (error.stack || error.message || String(error)).slice(0, 1800)
+    .replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/:/g, '%3A').replace(/,/g, '%2C');
+  console.error(error.stack || error);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log('::error title=Kino Room extension integration test::' + detail);
+  process.exitCode = 1;
+});
