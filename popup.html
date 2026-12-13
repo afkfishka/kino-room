@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kino Room</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><img src="icons/icon-48.png" width="32" height="32" alt=""><h1>Kino Room</h1></header>
+  <nav aria-label="Библиотека">
+    <button type="button" data-view="history" aria-pressed="true">История <span id="history-count">0</span></button>
+    <button type="button" data-view="saved" aria-pressed="false">Смотреть позже <span id="saved-count">0</span></button>
+  </nav>
+  <div class="tools"><input type="search" id="search" aria-label="Поиск по библиотеке" placeholder="Поиск по названию"></div>
+  <main id="collection" aria-label="Фильмы"></main>
+  <footer>Фильм откроется в новой вкладке</footer>
+  <script src="popup.js"></script>
+</body>
+</html>

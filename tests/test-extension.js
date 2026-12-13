@@ -1,0 +1,379 @@
+// Isolated Chromium profile; never touches the user's installed browser/profile.
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
+const { chromium } = require('./playwright');
+const extensionPath = process.env.KR_EXTENSION_PATH || path.resolve(__dirname, '..');
+const outputPath = path.join(__dirname, 'artifacts');
+fs.mkdirSync(outputPath, { recursive: true });
+
+const pageHtml = (movieId, title) => '<!doctype html><html lang="ru"><head><meta charset="UTF-8"><title>' +
+  title + '</title><style>body{margin:0;overflow:hidden;font-family:Arial}.wrapper{height:565px}.kinobox{height:565px;position:relative}.kinobox__iframe{width:100%;height:100%;border:0}</style></head><body>' +
+  '<div class="wrapper"><main><div class="kinobox" data-kinopoisk="' + movieId + '">' +
+  '<div class="kinobox__iframeWrapper"><iframe class="kinobox__iframe" src="https://theatre.stravers.live/test"></iframe></div>' +
+  '<div class="kinobox__menu">' +
+  '<div class="kinobox__menuItem kinobox__menuItem--active" title="1 :: Основной (FHD)">Первый</div>' +
+  '<div class="kinobox__menuItem" title="2 :: Запасной (HD)">Второй</div>' +
+  '</div></div></main></div>' +
+  '<script>document.querySelectorAll(".kinobox__menuItem").forEach((item,index)=>item.onclick=()=>{' +
+  'document.querySelectorAll(".kinobox__menuItem").forEach(i=>i.classList.remove("kinobox__menuItem--active"));' +
+  'item.classList.add("kinobox__menuItem--active");' +
+  'setTimeout(()=>{document.querySelector("iframe").src=index?"https://another-provider.invalid/":"https://theatre.stravers.live/test"},150);' +
+  '})</script></body></html>';
+
+const iframeHtml = '<!doctype html><html lang="ru"><head><meta charset="UTF-8"></head><body>' +
+  '<video id="test-video" style="position:fixed;inset:0;width:100%;height:100%;background:#000" preload="auto" src="/fixture.mp4" controls></video></body></html>';
+
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kino-room-test-'));
+  let context;
+  const failures = [];
+  try {
+    context = await chromium.launchPersistentContext(tmp, {
+      channel: 'chromium',
+      headless: true,
+      viewport: { width: 1280, height: 900 },
+      acceptDownloads: true,
+      args: ['--disable-extensions-except=' + extensionPath, '--load-extension=' + extensionPath]
+    });
+    await context.route('https://fixtyflux.cfd/**', route => {
+      const id = new URL(route.request().url()).pathname.split('/')[2] || '689';
+      if (id === '999999') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Источник недоступен</title><body>Исходная страница без плеера</body>' });
+      const titles = { '688': 'Гарри Поттер и Тайная комната (2002)', '689': 'Гарри Поттер и философский камень (2001)', '322': 'Гарри Поттер и узник Азкабана (2004)' };
+      const html = pageHtml(id, titles[id] || 'Фильм (2000)');
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: id === '999998' ? html.replace('/test"></iframe>', '/waiting"></iframe>') : html });
+    });
+    const mp4 = fs.readFileSync(path.join(__dirname, 'fixture.mp4'));
+    await context.route('https://theatre.stravers.live/**', route => {
+      if (route.request().url().endsWith('.mp4')) {
+        const range = route.request().headers().range?.match(/^bytes=(\d+)-(\d*)$/);
+        const start = range ? Number(range[1]) : 0;
+        const end = range && range[2] ? Math.min(Number(range[2]), mp4.length - 1) : mp4.length - 1;
+        if (start >= mp4.length) {
+          return route.fulfill({ status: 416, headers: { 'Content-Range': 'bytes */' + mp4.length } });
+        }
+        return route.fulfill({
+          status: range ? 206 : 200,
+          contentType: 'video/mp4',
+          headers: {
+            'Accept-Ranges': 'bytes',
+            'Content-Range': 'bytes ' + start + '-' + end + '/' + mp4.length,
+            'Content-Length': String(end - start + 1)
+          },
+          body: mp4.subarray(start, end + 1)
+        });
+      }
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: route.request().url().endsWith('/waiting')
+        ? iframeHtml.replace('src="/fixture.mp4"', '') : iframeHtml });
+    });
+    await context.route('https://another-provider.invalid/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>Запасной источник</p>' }));
+    const page = await context.newPage();
+    page.on('pageerror', error => failures.push(error.message));
+    await page.goto('https://fixtyflux.cfd/film/688/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#kr-shell .kinobox__iframe', { timeout: 15000 });
+    assert.match(await page.locator('#kr-current-title').innerText(), /Тайная комната/);
+    assert.match(await page.locator('#kr-next-card').innerText(), /узник Азкабана/);
+    await page.locator('[data-action="recommend-more"]').click();
+    assert.ok(await page.locator('#kr-recommend-cards .kr-film-card').count() > 6);
+    await page.locator('[data-action="recommend-more"]').click();
+    assert.equal(await page.locator('#kr-recommend-cards .kr-film-card').count(), 6);
+    await page.frameLocator('#kr-player-slot iframe').locator('#test-video').waitFor({ timeout: 15000 });
+    const frame = page.frame({ url: 'https://theatre.stravers.live/test' });
+    assert.ok(frame, 'iframe appeared');
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('HTML5'));
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('3:00'));
+    assert.ok(!(await page.locator('#kr-seek').isVisible()), 'native controls do not duplicate timeline by default');
+    await page.locator('[data-action="advanced"]').click();
+    assert.ok(await page.locator('#kr-seek').isVisible(), 'additional controls can be expanded');
+    await page.locator('[data-action="save-current"]').click();
+    assert.equal(await page.locator('#kr-saved-count').innerText(), '1', 'save to watch later');
+
+    await frame.evaluate(() => { document.querySelector('video').currentTime = 88; });
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('1:28'));
+    await page.locator('[data-command="skip"][data-value="10"]').click();
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('1:38'));
+    await page.locator('#kr-speed').selectOption('1.5');
+    await frame.waitForFunction(() => document.querySelector('video').playbackRate === 1.5);
+    await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '1');
+    await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
+    const sameFrame = () => page.evaluate(() => window.fixtureFrame === document.querySelector('#kr-player-slot iframe'));
+    const library = page.locator('#kr-library');
+    const closeLibrary = async () => {
+      await page.locator('[data-action="close-library"]').click();
+      await page.waitForFunction(() => !document.querySelector('#kr-library').open);
+    };
+    await page.locator('[data-action="history"]').click();
+    assert.ok(await library.evaluate(d => d.open), 'history opens');
+    await page.locator('#kr-library-search').fill('нет такого фильма');
+    assert.equal(await page.locator('#kr-history-cards .kr-empty').count(), 1);
+    await page.locator('#kr-library-search').fill('');
+    await page.locator('#kr-history-cards [data-film-id="688"]').click();
+    await page.waitForFunction(() => !document.querySelector('#kr-library').open);
+    assert.ok(await sameFrame(), 'current film card returns without reloading iframe');
+    await page.locator('[data-action="saved"]').click();
+    assert.ok(await library.evaluate(d => d.open));
+    await page.locator('[data-library-view="history"]').click();
+    assert.equal(new URL(page.url()).hash, '#kr-history');
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => !document.querySelector('#kr-library').open);
+    await page.evaluate(() => history.forward());
+    await page.waitForFunction(() => document.querySelector('#kr-library').open);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('#kr-library').open);
+    assert.ok(await sameFrame(), 'Back/Forward/Escape do not reload iframe');
+    await page.locator('[data-action="theater"]').click();
+    assert.ok(await page.locator('#kr-shell').evaluate(e => e.classList.contains('kr-theater')));
+    await page.locator('[data-action="theater"]').click();
+    assert.ok(await sameFrame());
+    await page.locator('[data-action="history"]').click();
+    await page.screenshot({ path: path.join(outputPath, 'library-desktop.png'), fullPage: false });
+    await closeLibrary();
+    await page.locator('[data-action="advanced"]').click();
+
+    await page.screenshot({ path: path.join(outputPath, 'desktop.png'), fullPage: false });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#kr-shell');
+    await page.waitForFunction(() => document.querySelector('#kr-saved-count')?.textContent === '1');
+    await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '1');
+    await page.waitForFunction(() => document.querySelector('#kr-resume')?.hidden === false);
+    assert.match(await page.locator('#kr-resume-details').innerText(), /1:38/);
+    const resumedFrame = page.frame({ url: 'https://theatre.stravers.live/test' });
+    await resumedFrame.evaluate(() => { document.querySelector('video').currentTime = 6; });
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('00:06'));
+    await page.locator('[data-action="resume"]').click();
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('1:38'));
+    await page.waitForFunction(() => document.querySelector('#kr-resume').hidden);
+
+    await page.locator('[data-action="sources"]').click();
+    assert.equal(await page.locator('.kr-source-choice').count(), 2);
+    await page.locator('.kr-source-choice').nth(1).click();
+    assert.ok(await page.locator('[data-command="toggle"]').isDisabled(), 'commands disabled during switching');
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('Управление внутри плеера'), undefined, { timeout: 8000 });
+    await page.locator('[data-action="sources"]').click();
+    await page.locator('.kr-source-choice').first().click();
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('HTML5'));
+    await page.waitForFunction(() => !document.querySelector('#kr-resume').hidden);
+    await page.locator('[data-action="resume"]').click();
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent?.includes('1:38'));
+
+    await page.locator('[data-action="history"]').click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('[data-action="export"]').click();
+    const download = await downloadPromise;
+    assert.equal(download.suggestedFilename(), 'kino-room-collection.json');
+    const downloadPath = await download.path();
+    const exported = JSON.parse(fs.readFileSync(downloadPath, 'utf8'));
+    assert.equal(exported.saved['688'].id, '688');
+    assert.ok(exported.history['688'].position >= 98);
+    await closeLibrary();
+
+    for (const [width, height] of [[1920,1080],[768,900],[390,844]]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2), 'no horizontal overflow at ' + width);
+      await page.screenshot({ path: path.join(outputPath, 'watch-' + width + '.png'), fullPage: false });
+      await page.locator('[data-action="saved"]').click();
+      assert.ok(await library.evaluate(d => d.open && d.getBoundingClientRect().right <= innerWidth));
+      await page.screenshot({ path: path.join(outputPath, 'library-' + width + '.png'), fullPage: false });
+      await closeLibrary();
+    }
+
+    await page.locator('[data-action="history"]').click();
+    await page.locator('#kr-history-filter').selectOption('completed');
+    assert.equal(await page.locator('#kr-history-cards .kr-empty').count(), 1);
+    await page.locator('#kr-history-filter').selectOption('all');
+
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('[data-action="clear-history"]').click();
+    await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '0');
+    await page.locator('#kr-import-file').setInputFiles({
+      name: 'collection.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(exported))
+    });
+    await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '1');
+    assert.equal(await page.locator('#kr-saved-count').innerText(), '1', 'import keeps watch later');
+    await closeLibrary();
+    await page.locator('[data-action="mark-current"]').click();
+    await page.locator('[data-action="history"]').click();
+    await page.locator('#kr-history-filter').selectOption('completed');
+    assert.equal(await page.locator('#kr-history-cards [data-film-id="688"]').count(), 1);
+    await closeLibrary();
+    await page.locator('[data-action="mark-current"]').click();
+
+    // Both tabs can write their own records without replacing the other tab's collection.
+    const other = await context.newPage();
+    other.on('pageerror', error => failures.push(error.message));
+    await other.goto('https://fixtyflux.cfd/film/689/', { waitUntil: 'domcontentloaded' });
+    await other.waitForFunction(() => document.querySelector('#kr-saved-count')?.textContent === '1');
+    await other.locator('[data-action="save-current"]').click();
+    await page.waitForFunction(() => document.querySelector('#kr-saved-count')?.textContent === '2');
+    await other.locator('[data-action="mark-current"]').click();
+    await page.waitForFunction(() => document.querySelector('#kr-stat-total')?.textContent === '2');
+    await other.close();
+
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const popup = await context.newPage();
+    await popup.setViewportSize({ width: 380, height: 640 });
+    popup.on('pageerror', error => failures.push(error.message));
+    await popup.goto(new URL('/popup.html', worker.url()).href);
+    await popup.waitForFunction(() => document.querySelector('#history-count')?.textContent === '2');
+    assert.equal(await popup.locator('.entry').count(), 2);
+    await popup.locator('[data-view="saved"]').click();
+    assert.equal(await popup.locator('.entry').count(), 2);
+    await popup.locator('#search').fill('Тайная комната');
+    assert.equal(await popup.locator('.entry').count(), 1);
+    assert.equal(await popup.locator('.entry').getAttribute('target'), '_blank');
+    assert.match(await popup.locator('.entry').getAttribute('href'), /\/film\/688\/$/);
+    await popup.locator('#search').fill('');
+    await popup.screenshot({ path: path.join(outputPath, 'popup.png'), fullPage: true });
+    await popup.close();
+
+    // A movie opened from the library goes back to the prior watch screen, not its modal.
+    await page.locator('[data-action="saved"]').click();
+    await page.locator('#kr-saved-items [data-film-id="689"]').click();
+    await page.waitForURL('**/film/689/');
+    await page.waitForSelector('#kr-current-title');
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+    await page.waitForURL('**/film/688/');
+    await page.waitForSelector('#kr-current-title');
+    assert.ok(!(await library.evaluate(d => d.open)), 'Back to watch screen after another film');
+
+    await page.locator('[data-action="original"]').click();
+    await page.waitForSelector('#kr-restore');
+    await page.locator('#kr-restore').click();
+    await page.waitForSelector('#kr-player-slot iframe');
+    assert.ok(await page.locator('#kr-shell').isVisible(), 'return from original site');
+
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent?.includes('HTML5'));
+    let activeFrame = page.frame({ url: 'https://theatre.stravers.live/test' });
+    await activeFrame.waitForFunction(() => document.querySelector('video')?.seekable.length > 0);
+    if (await page.locator('#kr-resume').isVisible()) {
+      await page.locator('[data-action="start-over"]').click();
+      await page.waitForFunction(() => document.querySelector('#kr-resume').hidden);
+    }
+    await activeFrame.evaluate(async () => {
+      const video = document.querySelector('video');
+      video.muted = true;
+      video.currentTime = 20;
+      await video.play();
+    });
+    await activeFrame.waitForFunction(() => document.querySelector('video').currentTime > 20.25);
+    const playingAt = await activeFrame.evaluate(() => document.querySelector('video').currentTime);
+    await page.evaluate(() => { window.fixtureFrame = document.querySelector('#kr-player-slot iframe'); });
+    await page.locator('[data-action="history"]').click();
+    await activeFrame.waitForFunction(time => document.querySelector('video').currentTime > time + .5, playingAt);
+    await closeLibrary();
+    assert.ok(await sameFrame(), 'real playback survives opening and closing library');
+    assert.equal(await activeFrame.evaluate(() => document.querySelector('video').paused), false);
+    await page.evaluate(() => {
+      const duplicate = document.createElement('div');
+      duplicate.className = 'kinobox';
+      duplicate.id = 'duplicate-test-player';
+      duplicate.innerHTML = '<iframe class="kinobox__iframe" src="about:blank"></iframe><div class="kinobox__menuItem">Дубликат</div>';
+      document.body.append(duplicate);
+    });
+    await activeFrame.waitForFunction(time => document.querySelector('video').currentTime > time + 1, playingAt);
+    assert.ok(await sameFrame(), 'duplicate site container cannot replace active iframe');
+    await page.locator('[data-action="sources"]').click();
+    assert.equal(await page.locator('.kr-source-choice').count(), 2, 'sources belong to active player only');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('duplicate-test-player').remove());
+    await activeFrame.evaluate(() => document.querySelector('video').pause());
+
+    await page.locator('[data-action="sources"]').click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#kr-source-list').isVisible(), false);
+    assert.ok(await page.locator('[data-action="sources"]').evaluate(e => e === document.activeElement));
+    const beforeStale = await page.locator('#kr-timing').innerText();
+    await activeFrame.evaluate(() => parent.postMessage({
+      channel: 'kino-room-player-v1', connection: '00000000-0000-0000-0000-000000000000',
+      type: 'state', data: { time: 999, duration: 9999, paused: true }
+    }, 'https://fixtyflux.cfd'));
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('#kr-timing').innerText(), beforeStale, 'stale connection cannot alter timing');
+
+    // Error and element replacement must not leave the old controls active.
+    await activeFrame.evaluate(() => {
+      const video = document.querySelector('video');
+      video.src = 'data:video/mp4,invalid';
+      video.load();
+    });
+    await page.waitForFunction(() => document.querySelector('#kr-player-status').textContent.includes('Ошибка воспроизведения'));
+    assert.ok(await page.locator('[data-command="toggle"]').isDisabled());
+    await activeFrame.evaluate(() => {
+      const old = document.querySelector('video');
+      const replacement = old.cloneNode(false);
+      replacement.src = '/fixture.mp4';
+      old.replaceWith(replacement);
+    });
+    await page.waitForFunction(() => document.querySelector('#kr-timing').textContent.includes('3:00'));
+
+    // A direct library hash (no previous watch history entry) must close in place.
+    await page.goto('https://fixtyflux.cfd/film/688/#kr-history');
+    await page.waitForFunction(() => document.querySelector('#kr-library')?.open);
+    await closeLibrary();
+    assert.equal(new URL(page.url()).pathname, '/film/688/');
+    assert.equal(new URL(page.url()).hash, '');
+    await page.goto('https://fixtyflux.cfd/film/999999/');
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Плеер не найден'));
+    await page.locator('[data-action="original"]').click();
+    await page.locator('#kr-restore').click();
+    assert.ok(await page.locator('#kr-shell').isVisible(), 'missing player has a reversible fallback');
+
+    // Missing metadata and a source with a different duration must preserve old progress.
+    await worker.evaluate(async () => {
+      const result = await chrome.storage.local.get('kr-history-v2');
+      const history = result['kr-history-v2'] || {};
+      history['999998'] = { id: '999998', title: 'Другая версия фильма', type: 'film',
+        position: 87, duration: 3600, completed: false, seenAt: Date.now() };
+      await chrome.storage.local.set({ 'kr-history-v2': history });
+    });
+    await page.goto('https://fixtyflux.cfd/film/999998/');
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('ожидаем видео'));
+    assert.ok(await page.locator('[data-command="toggle"]').isDisabled());
+    assert.ok(!(await page.locator('[data-action="advanced"]').isVisible()));
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Видео ещё не загрузилось'), undefined, { timeout: 18000 });
+    const waitingFrame = page.frame({ url: 'https://theatre.stravers.live/waiting' });
+    await waitingFrame.evaluate(() => { document.querySelector('video').src = '/fixture.mp4'; });
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('позиция защищена'));
+    await page.waitForFunction(() => !document.getElementById('kr-resume').hidden);
+    assert.ok(await page.locator('[data-action="resume"]').isDisabled(), 'different duration cannot resume blindly');
+    assert.ok(await page.locator('[data-action="new-position"]').isVisible());
+    await waitingFrame.evaluate(() => { document.querySelector('video').currentTime = 20; });
+    await page.waitForFunction(() => document.querySelector('#kr-timing')?.textContent.includes('00:20'));
+    assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('kr-history-v2'))['kr-history-v2']['999998'].position), 87);
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('[data-action="new-position"]').click();
+    await page.waitForFunction(() => document.getElementById('kr-resume').hidden);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const position = await worker.evaluate(async () => (await chrome.storage.local.get('kr-history-v2'))['kr-history-v2']['999998'].position);
+      if (position === 20) break;
+      if (attempt === 19) assert.equal(position, 20, 'explicit replacement persists new position');
+      await page.waitForTimeout(100);
+    }
+
+    await waitingFrame.evaluate(async () => {
+      const extra = document.createElement('video');
+      extra.id = 'other-video';
+      extra.muted = true;
+      extra.src = '/fixture.mp4';
+      extra.style.cssText = 'position:fixed;top:0;left:0;width:64px;height:64px';
+      document.body.append(extra);
+      await extra.play();
+    });
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('Встроенный плеер занят'));
+    assert.ok(await page.locator('[data-command="toggle"]').isDisabled(), 'other playing media cannot be controlled as the movie');
+    await waitingFrame.evaluate(() => { const extra = document.getElementById('other-video'); extra.pause(); extra.remove(); });
+    await page.waitForFunction(() => document.querySelector('#kr-player-status')?.textContent.includes('автосохранение'));
+    assert.deepEqual(failures, [], 'no page exceptions');
+    console.log('PASS: actual local playback, navigation, same iframe, current film, Back/Forward/Escape, theater, search/filter, resume race, source recovery, stale messages, media error/replacement, missing player, export/import, multi-tab, original-site recovery, 390/768/1280/1920 layouts');
+    console.log('SCREENSHOTS: ' + path.join(outputPath, 'desktop.png') + ', ' + path.join(outputPath, 'mobile.png'));
+  } finally {
+    if (context) await context.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

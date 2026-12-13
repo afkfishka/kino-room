@@ -1,0 +1,29 @@
+# Local packages and browser builds
+*.zip
+*.crx
+*.pem
+*.log
+.env
+.env.*
+
+# Browser/test output (curated README images live in docs/screenshots)
+tests/artifacts/
+playwright-report/
+test-results/
+
+# Temporary output and dependencies
+dist/
+release/
+node_modules/
+.cache/
+__pycache__/
+*.py[cod]
+
+# Local editor / OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Internal design scratchpad
+docs/decisions.md

@@ -1,0 +1,19 @@
+{
+  "name": "kino-room",
+  "version": "2.3.0",
+  "private": true,
+  "description": "Development and browser regression tests for the Kino Room Chromium extension",
+  "scripts": {
+    "test:background": "node tests/test-background.js",
+    "test:extension": "node tests/test-extension.js",
+    "test:kinopoisk": "node tests/test-kinopoisk.js",
+    "test:smoke": "node tests/live-smoke.js",
+    "test:live": "node tests/live-playback.js",
+    "test:baseline": "node tests/live-playback.js --baseline",
+    "package": "python tools/package.py",
+    "showcase": "python tools/create-showcase.py"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
