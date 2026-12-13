@@ -237,6 +237,8 @@ async function main() {
         assert.equal(await page.locator('[data-action="saved"]').getAttribute('aria-label'), 'Мой список');
       }
       if (width === 390) {
+        assert.equal(await page.locator('.kr-nav-label').first().evaluate(element => getComputedStyle(element).display), 'none',
+          '390 px uses compact navigation to account for platform font metrics');
         await page.locator('#kr-toast').evaluate(element => {
           element.textContent = 'Проверка уведомления';
           element.hidden = false;
