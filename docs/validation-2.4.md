@@ -38,12 +38,12 @@ Live playback проверен на ZIP 2.4.0 в отдельном профил
 
 Отдельный smoke-тест подтвердил ещё один UX-дефект: при переходе из правой колонки на другую рекомендацию браузер не восстанавливал прежний iframe через BFCache. Поэтому карточки рекомендаций и следующей части теперь открываются в новой вкладке с `noopener noreferrer`. Вкладка исходного фильма и её iframe остаются нетронутыми; переходы по карточкам внутри библиотеки не менялись.
 
-При live viewport 390 px документ сообщил ширину 391 px, но диагностика не обнаружила дочернего элемента, выходящего за границу более чем на один пиксель (`overflowing: []`). Детерминированные responsive-тесты проходят на всех шести заданных ширинах без переполнения.
+После расширения компактного breakpoint до 420 px live viewport 390 px сообщает `pageWidth=390`, `viewport=390`, `overflowing=[]`. Детерминированные responsive-тесты проходят на всех шести заданных ширинах без переполнения.
 
 ## Архив и публикация
 
 Собран `KinoRoom-2.4.0.zip`: 21 runtime-файл, manifest version `2.4.0`, `ZipFile.testzip()` вернул `None`. Архив содержит README, обновлённые showcase-изображения и этот validation report.
 
-GitHub Actions workflow расширен: после `npm ci` устанавливается Chromium и запускаются deterministic background, Kinopoisk и extension tests. GitHub CLI в рабочем окружении отсутствует; workflow и эквивалентные шаги проверены локально, но удалённый GitHub Actions для этой непубликованной ветки не запускался.
+GitHub Actions run [49140672543](https://github.com/afkfishka/kino-room/actions/runs/49140672543) завершился `success` на commit `d021c46`. Успешны установка зависимостей и Chromium, JavaScript/Python syntax checks, background tests, Kinopoisk browser tests, extension integration tests и сборка архива. Проверка выполнялась актуальными `actions/checkout@v7`, `actions/setup-node@v7` и `actions/setup-python@v7`; тесты вынесены в отдельные шаги, чтобы CI показывал конкретный сбой.
 
-Публичный push в `main` и создание GitHub Release не выполнялись.
+Коммит `7044296` с UX/UI обновлением интегрирован в `main` через fast-forward; последующие коммиты `204e4d0`, `08328bc` и `d021c46` закрыли CI и межплатформенную адаптивность. Ветки `main` и `ux/2.4.0-refresh` синхронизированы; тег `v2.4.0` указывает на финальный commit `d021c46`. Установочный архив публикуется как asset GitHub Release `v2.4.0`; SHA-256 и публичное скачивание проверяются при выпуске.
